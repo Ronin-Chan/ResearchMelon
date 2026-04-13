@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import Script from "next/script";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -17,6 +18,21 @@ export const metadata: Metadata = {
   description: "Multi-agent streaming research workspace",
 };
 
+const themeScript = `(function() {
+  try {
+    const storedTheme = localStorage.getItem("rm-theme");
+    if (storedTheme === "light" || storedTheme === "dark") {
+      document.documentElement.dataset.theme = storedTheme;
+      return;
+    }
+    if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      document.documentElement.dataset.theme = "dark";
+    }
+  } catch (error) {
+    // Ignore errors while reading client theme preference.
+  }
+})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -29,6 +45,9 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
+        <Script id="rm-theme-init" strategy="beforeInteractive">
+          {themeScript}
+        </Script>
         {children}
       </body>
     </html>

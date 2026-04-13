@@ -39,31 +39,28 @@ class LLMClient:
         for attempt in range(1, attempts + 1):
             request_base = {
                 "model": model,
-                "temperature": temperature,
                 "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
             }
+            if self._supports_custom_temperature(model) and temperature != 1:
+                request_base["temperature"] = temperature
 
             try:
-                response = self.client.chat.completions.create(
-                    **request_base,
-                    max_tokens=max_tokens,
-                )
+                response = self._create_completion(request_base, max_tokens)
                 content = response.choices[0].message.content or ""
                 return content.strip()
             except Exception as exc:  # pragma: no cover
                 if self._is_authorization_error(exc):
                     raise LLMAuthorizationError(self._build_authorization_error_message(exc, model)) from exc
 
-                # Some newer models reject max_tokens and require max_completion_tokens.
-                if self._requires_max_completion_tokens(exc):
+                # Some models (for example gpt-5-mini) reject custom temperature values.
+                if "temperature" in request_base and self._rejects_temperature(exc):
                     try:
-                        response = self.client.chat.completions.create(
-                            **request_base,
-                            max_completion_tokens=max_tokens,
-                        )
+                        request_without_temperature = dict(request_base)
+                        request_without_temperature.pop("temperature", None)
+                        response = self._create_completion(request_without_temperature, max_tokens)
                         content = response.choices[0].message.content or ""
                         return content.strip()
                     except Exception as retry_exc:  # pragma: no cover
@@ -79,6 +76,20 @@ class LLMClient:
                     time.sleep(0.5 * attempt)
 
         raise RuntimeError(f"LLM call failed after {attempts} attempts: {last_error}")
+
+    def _create_completion(self, request_base: dict[str, Any], max_tokens: int):
+        try:
+            return self.client.chat.completions.create(
+                **request_base,
+                max_tokens=max_tokens,
+            )
+        except Exception as exc:
+            if not self._requires_max_completion_tokens(exc):
+                raise
+            return self.client.chat.completions.create(
+                **request_base,
+                max_completion_tokens=max_tokens,
+            )
 
     @staticmethod
     def _is_authorization_error(exc: Exception) -> bool:
@@ -105,6 +116,29 @@ class LLMClient:
             "unsupported parameter" in text
             and "max_tokens" in text
             and "max_completion_tokens" in text
+        )
+
+    @staticmethod
+    def _rejects_temperature(exc: Exception) -> bool:
+        text = str(exc).lower()
+        return "temperature" in text and (
+            "unsupported value" in text
+            or "does not support" in text
+            or "only the default" in text
+            or "unsupported parameter" in text
+        )
+
+    def _supports_custom_temperature(self, model: str) -> bool:
+        model_name = model.strip().lower()
+        provider = (self.config.llm_provider or "openai").strip().lower()
+        if provider != "openai":
+            return True
+        # Reasoning and GPT-5 families commonly only support the default temperature.
+        return not (
+            model_name.startswith("gpt-5")
+            or model_name.startswith("o1")
+            or model_name.startswith("o3")
+            or model_name.startswith("o4")
         )
 
     def complete_json(

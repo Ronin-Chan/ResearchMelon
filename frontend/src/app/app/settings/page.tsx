@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { Play, Save, Settings2 } from "lucide-react";
+import { Play, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { WorkspaceNav } from "@/components/workspace-nav";
@@ -47,7 +47,6 @@ export default function SettingsPage() {
         <div className="rm-hero">
           <p className="rm-mono-label">RUNTIME SETTINGS</p>
           <h1>
-            <Settings2 className="size-8" style={{ marginRight: 8, verticalAlign: "middle" }} />
             Settings
           </h1>
           <p className="rm-subtitle">These values are stored in your browser and applied to each run.</p>

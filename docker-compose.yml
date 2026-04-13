@@ -1,11 +1,11 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg16
-    container_name: knowledge-melon-db
+    image: postgres:16
+    container_name: research-melon-db
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: researchmelon
+      POSTGRES_DB: research_melon
     ports:
       - "5433:5432"
     volumes:

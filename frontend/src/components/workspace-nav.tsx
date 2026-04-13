@@ -4,6 +4,7 @@ import { History, Home, LogOut, Microscope, Settings2 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { logoutAndRedirect } from "@/lib/use-auth";
 
 type Props = {
@@ -44,6 +45,7 @@ export function WorkspaceNav({ userEmail }: Props) {
           Logout
         </Button>
       </div>
+      <ThemeToggle />
       {userEmail ? <p className="rm-auth-user">{userEmail}</p> : null}
     </div>
   );

@@ -89,7 +89,7 @@ export default function HistoryDetailPage() {
       <div className="rm-hero-gradient" aria-hidden="true" />
       <section className="rm-intro">
         <WorkspaceNav userEmail={session.user.email} />
-        <div className="rm-actions" style={{ marginBottom: 14 }}>
+        <div className="rm-actions rm-toolbar">
           <Button className="rm-btn rm-btn-ghost" variant="ghost" onClick={() => router.push("/app/history")}>
             <ArrowLeft className="size-4" />
             Back to History
@@ -112,8 +112,8 @@ export default function HistoryDetailPage() {
                   Download Word
                 </Button>
               </div>
-              <div className="rm-markdown-shell" style={{ marginTop: 10 }}>
-                <ReactMarkdown remarkPlugins={[remarkGfm]} className="rm-markdown">
+              <div className="rm-markdown-shell rm-markdown">
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>
                   {run.report_markdown || "No report available."}
                 </ReactMarkdown>
               </div>

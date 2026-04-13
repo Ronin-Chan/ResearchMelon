@@ -1,19 +1,53 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
-import { clearAuthSession, loadAuthSession } from "@/lib/auth";
+import { AUTH_STORAGE_KEY } from "@/lib/auth-constants";
+import { type AuthSession, clearAuthSession } from "@/lib/auth";
+
+const subscribeNoop = () => () => {};
+const getHydratedSnapshot = () => true;
+const getServerHydratedSnapshot = () => false;
+const getServerSessionRawSnapshot = () => "";
+const getClientSessionRawSnapshot = () => {
+  if (typeof window === "undefined") return "";
+  return window.localStorage.getItem(AUTH_STORAGE_KEY) ?? "";
+};
+
+function parseSession(raw: string): AuthSession | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<AuthSession>;
+    if (!parsed.accessToken || !parsed.user?.id || !parsed.user?.email) return null;
+    return {
+      accessToken: parsed.accessToken,
+      user: {
+        id: parsed.user.id,
+        email: parsed.user.email,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function useRequireAuth(redirectTo = "/login") {
   const router = useRouter();
-  const session = useMemo(() => loadAuthSession(), []);
+  const ready = useSyncExternalStore(subscribeNoop, getHydratedSnapshot, getServerHydratedSnapshot);
+  const sessionRaw = useSyncExternalStore(
+    subscribeNoop,
+    getClientSessionRawSnapshot,
+    getServerSessionRawSnapshot,
+  );
+  const session = useMemo(() => parseSession(sessionRaw), [sessionRaw]);
 
   useEffect(() => {
+    if (!ready) return;
     if (!session) router.replace(redirectTo);
-  }, [redirectTo, router, session]);
+  }, [ready, redirectTo, router, session]);
 
-  return { session, ready: true };
+  return { session, ready };
 }
 
 export function logoutAndRedirect(router: ReturnType<typeof useRouter>, redirectTo = "/login") {

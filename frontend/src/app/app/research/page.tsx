@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, Download, Play, Square, SquareChevronRight } from "lucide-react";
 import ReactMarkdown from "react-markdown";
@@ -108,6 +108,7 @@ function parseSources(raw: string): SourceItem[] {
 
   const ensure = () => {
     if (!cur) cur = { title: "", url: "", snippet: "", raw: "" };
+    return cur;
   };
   const flush = () => {
     if (!cur) return;
@@ -126,13 +127,13 @@ function parseSources(raw: string): SourceItem[] {
       continue;
     }
     if (/^Most relevant content from source\s*:/.test(t)) {
-      ensure();
+      const source = ensure();
       const [, s = ""] = t.split(/:\s*(.+)/);
-      cur.snippet = s.trim();
+      source.snippet = s.trim();
       continue;
     }
-    ensure();
-    cur.raw = cur.raw ? `${cur.raw}\n${t}` : t;
+    const source = ensure();
+    source.raw = source.raw ? `${source.raw}\n${t}` : t;
   }
   flush();
   return items;
@@ -240,7 +241,7 @@ function createPdfBlob(markdown: string): Blob {
   return new Blob([parts.join("")], { type: "application/pdf" });
 }
 
-export default function ResearchPage() {
+function ResearchPageClient() {
   const searchParams = useSearchParams();
   const { session, ready } = useRequireAuth();
   const [topic, setTopic] = useState("");
@@ -413,8 +414,8 @@ export default function ResearchPage() {
       <div className="rm-hero-gradient" aria-hidden="true" />
       <section className="rm-intro">
         <WorkspaceNav userEmail={session.user.email} />
-        <section className="rm-workspace-simple">
-          <aside className="rm-sidebar rm-panel">
+        <section className="rm-research-layout">
+          <aside className="rm-panel rm-research-control">
             <h2>Research Run</h2>
             <label className="rm-field">
               <span>Topic</span>
@@ -435,7 +436,7 @@ export default function ResearchPage() {
                 Cancel
               </Button>
             </div>
-            <div className="rm-meta-group" style={{ marginTop: 16 }}>
+            <div className="rm-meta-group">
               <p className="rm-meta-label">Task Progress</p>
               <div className="rm-progress-track">
                 <div className="rm-progress-fill" style={{ width: `${(completed / Math.max(total, 1)) * 100}%` }} />
@@ -446,7 +447,7 @@ export default function ResearchPage() {
             </div>
           </aside>
 
-          <div className="rm-main">
+          <div className="rm-research-main">
             {error ? (
               <section className="rm-panel rm-status" role="alert" aria-live="assertive">
                 <div className="rm-error rm-error-inline">
@@ -474,8 +475,8 @@ export default function ResearchPage() {
             </section>
 
             {tasks.length ? (
-              <section className="rm-grid">
-                <aside className="rm-panel">
+              <section className="rm-research-results">
+                <aside className="rm-panel rm-research-tasks">
                   <h3>Task List</h3>
                   <ul className="rm-task-list">
                     {tasks.map((t) => (
@@ -492,7 +493,7 @@ export default function ResearchPage() {
                   </ul>
                 </aside>
 
-                <article className="rm-panel rm-detail">
+                <article className="rm-panel rm-research-detail">
                   {currentTask ? (
                     <>
                       <header className="rm-detail-header">
@@ -501,6 +502,14 @@ export default function ResearchPage() {
                           <span className="rm-chip">Query: {currentTask.query}</span>
                         </div>
                       </header>
+                      <section className="rm-panel-lite">
+                        <h4>Task Summary</h4>
+                        <div className="rm-markdown-shell rm-markdown">
+                          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                            {currentTask.summary || MARKDOWN_FALLBACK}
+                          </ReactMarkdown>
+                        </div>
+                      </section>
                       <section className="rm-panel-lite">
                         <h4>Latest Sources</h4>
                         {currentTask.sourceItems.length ? (
@@ -518,24 +527,20 @@ export default function ResearchPage() {
                           <p className="rm-muted">No sources available yet.</p>
                         )}
                       </section>
-                      <section className="rm-panel-lite">
-                        <h4>Task Summary</h4>
-                        <div className="rm-markdown-shell">
-                          <ReactMarkdown remarkPlugins={[remarkGfm]} className="rm-markdown">
-                            {currentTask.summary || MARKDOWN_FALLBACK}
-                          </ReactMarkdown>
-                        </div>
-                      </section>
                     </>
                   ) : (
                     <p className="rm-muted">Waiting for planning or execution results.</p>
                   )}
                 </article>
               </section>
-            ) : null}
+            ) : (
+              <section className="rm-panel rm-form">
+                <p className="rm-muted">Start a run to generate tasks, source analysis, and the final report.</p>
+              </section>
+            )}
 
             {report ? (
-              <section className="rm-panel rm-report">
+              <section className="rm-panel rm-report rm-research-report">
                 <div className="rm-status-head">
                   <h3>Final Report</h3>
                   <div className="rm-chip-row">
@@ -549,8 +554,8 @@ export default function ResearchPage() {
                     </Button>
                   </div>
                 </div>
-                <div className="rm-markdown-shell">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} className="rm-markdown">
+                <div className="rm-markdown-shell rm-markdown">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
                     {report}
                   </ReactMarkdown>
                 </div>
@@ -560,5 +565,21 @@ export default function ResearchPage() {
         </section>
       </section>
     </main>
+  );
+}
+
+export default function ResearchPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="rm-page">
+          <section className="rm-intro">
+            <p className="rm-muted">Loading research...</p>
+          </section>
+        </main>
+      }
+    >
+      <ResearchPageClient />
+    </Suspense>
   );
 }

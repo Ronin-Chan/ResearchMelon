@@ -1,15 +1,20 @@
 "use client";
 
-import { useMemo } from "react";
+import { useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Clock3, ShieldCheck, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { loadAuthSession } from "@/lib/auth";
+
+const subscribeNoop = () => () => {};
+const getServerAuthSnapshot = () => false;
+const getClientAuthSnapshot = () => Boolean(loadAuthSession());
 
 export default function LandingPage() {
   const router = useRouter();
-  const authenticated = useMemo(() => Boolean(loadAuthSession()), []);
+  const authenticated = useSyncExternalStore(subscribeNoop, getClientAuthSnapshot, getServerAuthSnapshot);
 
   return (
     <main className="rm-page">
@@ -18,9 +23,7 @@ export default function LandingPage() {
         <div className="rm-topbar">
           <div className="rm-brand">ResearchMelon</div>
           <div className="rm-chip-row">
-            <Button className="rm-btn rm-btn-ghost" variant="ghost" onClick={() => router.push("/login")}>
-              Login
-            </Button>
+            <ThemeToggle />
             <Button className="rm-btn rm-btn-dark" onClick={() => router.push(authenticated ? "/app" : "/register")}>
               {authenticated ? "Open Workspace" : "Register"}
             </Button>

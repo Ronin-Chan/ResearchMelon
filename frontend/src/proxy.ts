@@ -5,7 +5,7 @@ import { AUTH_COOKIE_KEY } from "./lib/auth-constants";
 const PROTECTED_PREFIX = "/app";
 const AUTH_PAGES = new Set(["/login", "/register"]);
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token = request.cookies.get(AUTH_COOKIE_KEY)?.value;
   const isAuthenticated = Boolean(token);

@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 from database import JWT_EXPIRE_MINUTES, JWT_SECRET_KEY, User, get_db
 
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# Use bcrypt_sha256 so password hashing supports arbitrary-length passwords.
+pwd_context = CryptContext(schemes=["bcrypt_sha256"], deprecated="auto")
 JWT_ALGORITHM = "HS256"
 
 
