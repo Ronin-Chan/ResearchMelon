@@ -14,7 +14,11 @@ const getClientAuthSnapshot = () => Boolean(loadAuthSession());
 
 export default function LandingPage() {
   const router = useRouter();
-  const authenticated = useSyncExternalStore(subscribeNoop, getClientAuthSnapshot, getServerAuthSnapshot);
+  const authenticated = useSyncExternalStore(
+    subscribeNoop,
+    getClientAuthSnapshot,
+    getServerAuthSnapshot,
+  );
 
   return (
     <main className="rm-page">
@@ -24,7 +28,12 @@ export default function LandingPage() {
           <div className="rm-brand">ResearchMelon</div>
           <div className="rm-chip-row">
             <ThemeToggle />
-            <Button className="rm-btn rm-btn-dark" onClick={() => router.push(authenticated ? "/app" : "/register")}>
+            <Button
+              className="rm-btn rm-btn-dark"
+              onClick={() =>
+                router.push(authenticated ? "/dashboard" : "/register")
+              }
+            >
               {authenticated ? "Open Workspace" : "Register"}
             </Button>
           </div>
@@ -34,8 +43,9 @@ export default function LandingPage() {
           <p className="rm-mono-label">AI DEEP RESEARCH PLATFORM</p>
           <h1>Turn complex questions into structured reports.</h1>
           <p className="rm-subtitle">
-            ResearchMelon orchestrates planner, researcher, and synthesizer agents, with account-based access and
-            persistent history in PostgreSQL.
+            ResearchMelon orchestrates planner, researcher, and synthesizer
+            agents, with account-based access and persistent history in
+            PostgreSQL.
           </p>
         </div>
 
@@ -46,11 +56,20 @@ export default function LandingPage() {
         </div>
 
         <div className="rm-actions">
-          <Button className="rm-btn rm-btn-dark" onClick={() => router.push(authenticated ? "/app/research" : "/register")}>
+          <Button
+            className="rm-btn rm-btn-dark"
+            onClick={() =>
+              router.push(authenticated ? "/research" : "/register")
+            }
+          >
             Start Research
             <ArrowRight className="size-4" />
           </Button>
-          <Button className="rm-btn rm-btn-ghost" variant="ghost" onClick={() => router.push(authenticated ? "/app/history" : "/login")}>
+          <Button
+            className="rm-btn rm-btn-ghost"
+            variant="ghost"
+            onClick={() => router.push(authenticated ? "/history" : "/login")}
+          >
             View Research History
           </Button>
         </div>
@@ -59,17 +78,26 @@ export default function LandingPage() {
           <article className="rm-panel rm-landing-card">
             <Sparkles className="size-5" />
             <h3>3-Agent Workflow</h3>
-            <p>Planner creates tasks, researcher gathers sources, synthesizer delivers markdown final reports.</p>
+            <p>
+              Planner creates tasks, researcher gathers sources, synthesizer
+              delivers markdown final reports.
+            </p>
           </article>
           <article className="rm-panel rm-landing-card">
             <Clock3 className="size-5" />
             <h3>Saved Timeline</h3>
-            <p>Every run is stored per user and can be opened again from your research history page.</p>
+            <p>
+              Every run is stored per user and can be opened again from your
+              research history page.
+            </p>
           </article>
           <article className="rm-panel rm-landing-card">
             <ShieldCheck className="size-5" />
             <h3>Account Security</h3>
-            <p>JWT-based login and register flow ensures only the authenticated user sees their own runs.</p>
+            <p>
+              JWT-based login and register flow ensures only the authenticated
+              user sees their own runs.
+            </p>
           </article>
         </section>
 
@@ -77,12 +105,18 @@ export default function LandingPage() {
           <article className="rm-panel rm-metric-card">
             <p className="rm-mono-label">RUN HISTORY</p>
             <h3>Persistent Timeline</h3>
-            <p>All research runs are stored in PostgreSQL and scoped to the authenticated user.</p>
+            <p>
+              All research runs are stored in PostgreSQL and scoped to the
+              authenticated user.
+            </p>
           </article>
           <article className="rm-panel rm-metric-card">
             <p className="rm-mono-label">EXPORT READY</p>
             <h3>Markdown + Downloads</h3>
-            <p>Task summaries and reports render as markdown with clean export options for delivery.</p>
+            <p>
+              Task summaries and reports render as markdown with clean export
+              options for delivery.
+            </p>
           </article>
         </section>
       </section>

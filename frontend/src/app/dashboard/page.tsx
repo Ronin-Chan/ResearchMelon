@@ -21,7 +21,10 @@ export default function WorkspaceHomePage() {
         <div className="rm-hero">
           <p className="rm-mono-label">WORKSPACE</p>
           <h1>Welcome back</h1>
-          <p className="rm-subtitle">Launch a new run, open past reports, or adjust research runtime settings.</p>
+          <p className="rm-subtitle">
+            Launch a new run, open past reports, or adjust research runtime
+            settings.
+          </p>
         </div>
         <div className="rm-workflow-strip">
           <span className="rm-workflow develop">PLAN TASKS</span>
@@ -32,24 +35,44 @@ export default function WorkspaceHomePage() {
           <article className="rm-panel rm-landing-card">
             <Microscope className="size-5" />
             <h3>New Research Run</h3>
-            <p>Start streaming planner/researcher/synthesizer execution on any topic.</p>
-            <Button className="rm-btn rm-btn-dark" onClick={() => router.push("/app/research")}>
+            <p>
+              Start streaming planner/researcher/synthesizer execution on any
+              topic.
+            </p>
+            <Button
+              className="rm-btn rm-btn-dark"
+              onClick={() => router.push("/research")}
+            >
               Open Research
             </Button>
           </article>
           <article className="rm-panel rm-landing-card">
             <History className="size-5" />
             <h3>Research History</h3>
-            <p>Review previous runs, reports, and task outcomes stored in PostgreSQL.</p>
-            <Button className="rm-btn rm-btn-ghost" variant="ghost" onClick={() => router.push("/app/history")}>
+            <p>
+              Review previous runs, reports, and task outcomes stored in
+              PostgreSQL.
+            </p>
+            <Button
+              className="rm-btn rm-btn-ghost"
+              variant="ghost"
+              onClick={() => router.push("/history")}
+            >
               Open History
             </Button>
           </article>
           <article className="rm-panel rm-landing-card">
             <Settings2 className="size-5" />
             <h3>Runtime Settings</h3>
-            <p>Manage provider key, model override, and planner/search/retry limits per run.</p>
-            <Button className="rm-btn rm-btn-ghost" variant="ghost" onClick={() => router.push("/app/settings")}>
+            <p>
+              Manage provider key, model override, and planner/search/retry
+              limits per run.
+            </p>
+            <Button
+              className="rm-btn rm-btn-ghost"
+              variant="ghost"
+              onClick={() => router.push("/settings")}
+            >
               Open Settings
             </Button>
           </article>

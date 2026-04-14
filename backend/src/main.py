@@ -16,6 +16,7 @@ from agent import DeepResearchAgent
 from auth import create_access_token, get_current_user, hash_password, verify_password
 from config import Configuration, SearchAPI
 from database import ResearchRun, User, get_db, init_database
+from llm import LLMAuthorizationError, LLMClient
 
 
 class ResearchRequest(BaseModel):
@@ -27,8 +28,12 @@ class ResearchRequest(BaseModel):
     )
     search_api: SearchAPI | None = Field(default=None)
     llm_provider: str | None = Field(default=None, description="openai or deepseek")
-    model: str | None = Field(default=None, description="Provider model override for this request")
-    base_url: str | None = Field(default=None, description="Provider base URL override for this request")
+    model: str | None = Field(
+        default=None, description="Provider model override for this request"
+    )
+    base_url: str | None = Field(
+        default=None, description="Provider base URL override for this request"
+    )
     max_planning_tasks: int | None = Field(default=None, ge=1, le=10)
     max_search_results: int | None = Field(default=None, ge=1, le=20)
     max_task_retries: int | None = Field(default=None, ge=0, le=5)
@@ -39,6 +44,10 @@ class ResearchResponse(BaseModel):
     run_id: str
     report_markdown: str
     todo_items: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TopicAssistResponse(BaseModel):
+    topic: str
 
 
 class AuthPayload(BaseModel):
@@ -86,10 +95,14 @@ class RunDetailResponse(BaseModel):
     search_api: str | None = None
 
 
-def _build_config(payload: ResearchRequest, header_api_key: str | None = None) -> Configuration:
+def _build_config(
+    payload: ResearchRequest, header_api_key: str | None = None
+) -> Configuration:
     api_key = (payload.api_key or header_api_key or "").strip()
     if not api_key:
-        raise ValueError("api_key is required in request payload (or x-api-key header).")
+        raise ValueError(
+            "api_key is required in request payload (or x-api-key header)."
+        )
 
     overrides: Dict[str, Any] = {"llm_api_key": api_key}
     if payload.llm_provider is not None:
@@ -101,9 +114,13 @@ def _build_config(payload: ResearchRequest, header_api_key: str | None = None) -
         overrides["openai_api_key"] = api_key
 
     if payload.model is not None:
-        overrides["deepseek_model" if provider == "deepseek" else "openai_model"] = payload.model
+        overrides["deepseek_model" if provider == "deepseek" else "openai_model"] = (
+            payload.model
+        )
     if payload.base_url is not None:
-        overrides["deepseek_base_url" if provider == "deepseek" else "openai_base_url"] = payload.base_url
+        overrides[
+            "deepseek_base_url" if provider == "deepseek" else "openai_base_url"
+        ] = payload.base_url
     if payload.search_api is not None:
         overrides["search_api"] = payload.search_api
     if payload.max_planning_tasks is not None:
@@ -129,7 +146,9 @@ def _normalize_task_id(task_id: Any) -> int | None:
     return None
 
 
-def _update_task_snapshot(task_snapshot: list[dict[str, Any]], event: dict[str, Any]) -> list[dict[str, Any]]:
+def _update_task_snapshot(
+    task_snapshot: list[dict[str, Any]], event: dict[str, Any]
+) -> list[dict[str, Any]]:
     event_type = str(event.get("type") or "")
     if event_type == "todo_list":
         tasks = event.get("tasks")
@@ -146,9 +165,18 @@ def _update_task_snapshot(task_snapshot: list[dict[str, Any]], event: dict[str, 
                 continue
             merged = dict(task)
             if event_type == "task_summary_chunk":
-                merged["summary"] = f"{merged.get('summary', '')}{event.get('content', '')}"
+                merged["summary"] = (
+                    f"{merged.get('summary', '')}{event.get('content', '')}"
+                )
             else:
-                for key in ("title", "intent", "query", "status", "summary", "sources_summary"):
+                for key in (
+                    "title",
+                    "intent",
+                    "query",
+                    "status",
+                    "summary",
+                    "sources_summary",
+                ):
                     if key in event and event[key] is not None:
                         merged[key] = event[key]
             task_snapshot[idx] = merged
@@ -204,7 +232,7 @@ def create_app() -> FastAPI:
     def on_startup() -> None:
         init_database()
 
-    @app.get("/healthz")
+    @app.get("/health")
     def health_check() -> Dict[str, str]:
         return {"status": "ok"}
 
@@ -212,29 +240,43 @@ def create_app() -> FastAPI:
     def register(payload: AuthPayload, db: Session = Depends(get_db)) -> AuthResponse:
         existing = db.query(User).filter(User.email == payload.email.lower()).first()
         if existing:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered.")
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Email is already registered.",
+            )
 
-        user = User(email=payload.email.lower(), password_hash=hash_password(payload.password))
+        user = User(
+            email=payload.email.lower(), password_hash=hash_password(payload.password)
+        )
         db.add(user)
         db.commit()
         db.refresh(user)
         token = create_access_token(user)
-        return AuthResponse(access_token=token, user={"id": user.id, "email": user.email})
+        return AuthResponse(
+            access_token=token, user={"id": user.id, "email": user.email}
+        )
 
     @app.post("/auth/login", response_model=AuthResponse)
     def login(payload: AuthPayload, db: Session = Depends(get_db)) -> AuthResponse:
         user = db.query(User).filter(User.email == payload.email.lower()).first()
         if not user or not verify_password(payload.password, user.password_hash):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password.")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid email or password.",
+            )
         token = create_access_token(user)
-        return AuthResponse(access_token=token, user={"id": user.id, "email": user.email})
+        return AuthResponse(
+            access_token=token, user={"id": user.id, "email": user.email}
+        )
 
     @app.get("/auth/me")
     def me(current_user: User = Depends(get_current_user)) -> dict[str, str]:
         return {"id": current_user.id, "email": current_user.email}
 
     @app.get("/research/history", response_model=list[RunSummaryResponse])
-    def history(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[RunSummaryResponse]:
+    def history(
+        current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    ) -> list[RunSummaryResponse]:
         rows = (
             db.query(ResearchRun)
             .filter(ResearchRun.user_id == current_user.id)
@@ -249,10 +291,65 @@ def create_app() -> FastAPI:
         current_user: User = Depends(get_current_user),
         db: Session = Depends(get_db),
     ) -> RunDetailResponse:
-        row = db.query(ResearchRun).filter(ResearchRun.id == run_id, ResearchRun.user_id == current_user.id).first()
+        row = (
+            db.query(ResearchRun)
+            .filter(ResearchRun.id == run_id, ResearchRun.user_id == current_user.id)
+            .first()
+        )
         if not row:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Research run not found.")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Research run not found."
+            )
         return _run_to_detail_payload(row)
+
+    @app.post("/research/topic-assist", response_model=TopicAssistResponse)
+    def assist_topic(
+        payload: ResearchRequest,
+        request: Request,
+        _current_user: User = Depends(get_current_user),
+    ) -> TopicAssistResponse:
+        topic_hint = payload.topic.strip()
+        if not topic_hint:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please provide a short topic hint first.",
+            )
+
+        try:
+            config = _build_config(
+                payload, header_api_key=request.headers.get("x-api-key")
+            )
+            llm = LLMClient(config)
+            model = payload.model or config.provider_model("planner")
+            suggestion = llm.complete(
+                system_prompt=(
+                    "You help users turn rough research hints into a strong research topic. "
+                    "Return exactly one concise topic line, no bullets, no markdown, no preface."
+                ),
+                user_prompt=(
+                    f"User hint: {topic_hint}\n\n"
+                    "Generate one polished, specific, researchable topic title that captures "
+                    "scope, intent, and likely comparison/analysis dimensions. "
+                    "Keep it under 24 words."
+                ),
+                model=model,
+                temperature=0.4,
+                max_tokens=120,
+            )
+            cleaned = suggestion.strip().strip('"').strip("'")
+            if cleaned.lower().startswith("topic:"):
+                cleaned = cleaned.split(":", 1)[1].strip()
+            if not cleaned:
+                cleaned = topic_hint
+            return TopicAssistResponse(topic=cleaned)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except LLMAuthorizationError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except Exception as exc:  # pragma: no cover
+            raise HTTPException(
+                status_code=500, detail=f"Topic assist failed: {exc}"
+            ) from exc
 
     @app.post("/research", response_model=ResearchResponse)
     def run_research(
@@ -262,13 +359,17 @@ def create_app() -> FastAPI:
         db: Session = Depends(get_db),
     ) -> ResearchResponse:
         try:
-            config = _build_config(payload, header_api_key=request.headers.get("x-api-key"))
+            config = _build_config(
+                payload, header_api_key=request.headers.get("x-api-key")
+            )
             agent = DeepResearchAgent(config=config)
             result = agent.run(payload.topic)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:  # pragma: no cover
-            raise HTTPException(status_code=500, detail=f"Research failed: {exc}") from exc
+            raise HTTPException(
+                status_code=500, detail=f"Research failed: {exc}"
+            ) from exc
 
         todo_payload = [
             {
@@ -300,7 +401,11 @@ def create_app() -> FastAPI:
         db.commit()
         db.refresh(run)
 
-        return ResearchResponse(run_id=run.id, report_markdown=result.report_markdown, todo_items=todo_payload)
+        return ResearchResponse(
+            run_id=run.id,
+            report_markdown=result.report_markdown,
+            todo_items=todo_payload,
+        )
 
     @app.post("/research/stream")
     def stream_research(
@@ -310,7 +415,9 @@ def create_app() -> FastAPI:
         db: Session = Depends(get_db),
     ) -> StreamingResponse:
         try:
-            config = _build_config(payload, header_api_key=request.headers.get("x-api-key"))
+            config = _build_config(
+                payload, header_api_key=request.headers.get("x-api-key")
+            )
             agent = DeepResearchAgent(config=config)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -345,7 +452,9 @@ def create_app() -> FastAPI:
                         final_report = str(event.get("report") or "")
                     if event.get("type") == "error":
                         run_status = "failed"
-                        error_detail = str(event.get("detail") or "Unexpected research error")
+                        error_detail = str(
+                            event.get("detail") or "Unexpected research error"
+                        )
                     if event.get("type") == "done" and run_status == "running":
                         run_status = "completed"
                     yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"

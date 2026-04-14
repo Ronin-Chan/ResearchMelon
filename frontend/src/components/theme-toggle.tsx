@@ -19,10 +19,16 @@ export function ThemeToggle() {
       variant="ghost"
       size="icon"
       onClick={toggleTheme}
-      aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+      aria-label={
+        theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+      }
       title={theme === "dark" ? "Light mode" : "Dark mode"}
     >
-      {theme === "dark" ? <SunMoon className="size-4" /> : <Moon className="size-4" />}
+      {theme === "dark" ? (
+        <SunMoon className="size-6" />
+      ) : (
+        <Moon className="size-4" />
+      )}
     </Button>
   );
 }
