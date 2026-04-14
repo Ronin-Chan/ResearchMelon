@@ -4,9 +4,12 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 
 import { AUTH_STORAGE_KEY } from "@/lib/auth-constants";
-import { type AuthSession, clearAuthSession } from "@/lib/auth";
+import {
+  type AuthSession,
+  clearAuthSession,
+  subscribeAuthChange,
+} from "@/lib/auth";
 
-const subscribeNoop = () => () => {};
 const getHydratedSnapshot = () => true;
 const getServerHydratedSnapshot = () => false;
 const getServerSessionRawSnapshot = () => "";
@@ -36,12 +39,12 @@ function parseSession(raw: string): AuthSession | null {
 export function useRequireAuth(redirectTo = "/login") {
   const router = useRouter();
   const ready = useSyncExternalStore(
-    subscribeNoop,
+    subscribeAuthChange,
     getHydratedSnapshot,
     getServerHydratedSnapshot,
   );
   const sessionRaw = useSyncExternalStore(
-    subscribeNoop,
+    subscribeAuthChange,
     getClientSessionRawSnapshot,
     getServerSessionRawSnapshot,
   );

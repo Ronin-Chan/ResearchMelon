@@ -8,7 +8,7 @@ from typing import Any
 
 from openai import OpenAI
 
-from config import Configuration
+from core.config import Configuration
 
 
 class LLMAuthorizationError(RuntimeError):
