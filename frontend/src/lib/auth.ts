@@ -11,7 +11,9 @@ export type AuthSession = {
 const EMPTY_SESSION: AuthSession | null = null;
 
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? process.env.VITE_API_BASE_URL ?? "http://localhost:8000";
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  process.env.VITE_API_BASE_URL ??
+  "http://localhost:8000";
 
 export function loadAuthSession(): AuthSession | null {
   if (typeof window === "undefined") return EMPTY_SESSION;
@@ -19,7 +21,8 @@ export function loadAuthSession(): AuthSession | null {
     const raw = window.localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return EMPTY_SESSION;
     const parsed = JSON.parse(raw) as Partial<AuthSession>;
-    if (!parsed.accessToken || !parsed.user?.id || !parsed.user?.email) return EMPTY_SESSION;
+    if (!parsed.accessToken || !parsed.user?.id || !parsed.user?.email)
+      return EMPTY_SESSION;
     return {
       accessToken: parsed.accessToken,
       user: {

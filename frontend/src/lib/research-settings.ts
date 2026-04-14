@@ -24,7 +24,9 @@ export const DEFAULT_SETTINGS: ResearchSettings = {
   llmTimeoutSeconds: "60",
 };
 
-function normalize(raw: Partial<ResearchSettings> | null | undefined): ResearchSettings {
+function normalize(
+  raw: Partial<ResearchSettings> | null | undefined,
+): ResearchSettings {
   return {
     ...DEFAULT_SETTINGS,
     ...(raw ?? {}),
@@ -45,7 +47,10 @@ export function loadSettings(): ResearchSettings {
 
 export function saveSettings(settings: ResearchSettings): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalize(settings)));
+  window.localStorage.setItem(
+    SETTINGS_STORAGE_KEY,
+    JSON.stringify(normalize(settings)),
+  );
 }
 
 export function toResearchPayload(topic: string, settings: ResearchSettings) {

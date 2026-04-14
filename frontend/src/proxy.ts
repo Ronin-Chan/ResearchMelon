@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { AUTH_COOKIE_KEY } from "./lib/auth-constants";
 
-const PROTECTED_PREFIX = "/app";
+const PROTECTED_PREFIXES = ["/dashboard", "/research", "/history", "/settings"];
 const AUTH_PAGES = new Set(["/login", "/register"]);
 
 export function proxy(request: NextRequest) {
@@ -10,7 +10,9 @@ export function proxy(request: NextRequest) {
   const token = request.cookies.get(AUTH_COOKIE_KEY)?.value;
   const isAuthenticated = Boolean(token);
 
-  const isProtected = pathname === PROTECTED_PREFIX || pathname.startsWith(`${PROTECTED_PREFIX}/`);
+  const isProtected = PROTECTED_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
   const isAuthPage = AUTH_PAGES.has(pathname);
 
   if (isProtected && !isAuthenticated) {
@@ -20,12 +22,19 @@ export function proxy(request: NextRequest) {
   }
 
   if (isAuthPage && isAuthenticated) {
-    return NextResponse.redirect(new URL("/app", request.url));
+    return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: ["/app/:path*", "/login", "/register"],
+  matcher: [
+    "/dashboard/:path*",
+    "/research/:path*",
+    "/history/:path*",
+    "/settings/:path*",
+    "/login",
+    "/register",
+  ],
 };

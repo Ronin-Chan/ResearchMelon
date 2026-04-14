@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LogIn } from "lucide-react";
+import { toast } from "react-toastify";
 
 import { Button } from "@/components/ui/button";
 import { fetchJson } from "@/lib/api";
@@ -20,11 +21,9 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setError("");
     setLoading(true);
     try {
       const result = await fetchJson<AuthResponse>("/auth/login", {
@@ -32,9 +31,9 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       saveAuthSession({ accessToken: result.access_token, user: result.user });
-      router.replace("/app");
+      router.replace("/dashboard");
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Login failed.");
+      toast.error(err instanceof Error ? err.message : "Login failed.");
     } finally {
       setLoading(false);
     }
@@ -48,7 +47,9 @@ export default function LoginPage() {
           <div className="rm-hero">
             <p className="rm-mono-label">WELCOME BACK</p>
             <h1>Login</h1>
-            <p className="rm-subtitle">Sign in to access your research workspace and saved history.</p>
+            <p className="rm-subtitle">
+              Sign in to access your research workspace and saved history.
+            </p>
           </div>
           <form className="rm-panel rm-form rm-auth-form" onSubmit={onSubmit}>
             <label className="rm-field">
@@ -73,15 +74,23 @@ export default function LoginPage() {
               />
             </label>
             <div className="rm-actions">
-              <Button className="rm-btn rm-btn-dark" type="submit" disabled={loading}>
+              <Button
+                className="rm-btn rm-btn-dark"
+                type="submit"
+                disabled={loading}
+              >
                 <LogIn className="size-4" />
                 {loading ? "Logging in..." : "Login"}
               </Button>
-              <Button className="rm-btn rm-btn-ghost" variant="ghost" type="button" onClick={() => router.push("/")}>
+              <Button
+                className="rm-btn rm-btn-ghost"
+                variant="ghost"
+                type="button"
+                onClick={() => router.push("/")}
+              >
                 Back Home
               </Button>
             </div>
-            {error ? <p className="rm-error">{error}</p> : null}
             <p className="rm-auth-switch">
               <span>New here?</span>
               <Link className="rm-auth-link" href="/register">

@@ -3,11 +3,14 @@ import { create } from "zustand";
 export type Theme = "light" | "dark";
 export const THEME_STORAGE_KEY = "rm-theme";
 
-export const isTheme = (value: unknown): value is Theme => value === "light" || value === "dark";
+export const isTheme = (value: unknown): value is Theme =>
+  value === "light" || value === "dark";
 
 export const getPreferredTheme = (): Theme => {
   if (typeof window === "undefined") return "light";
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
 };
 
 export const applyTheme = (theme: Theme) => {

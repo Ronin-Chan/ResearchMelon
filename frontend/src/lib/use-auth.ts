@@ -19,7 +19,8 @@ function parseSession(raw: string): AuthSession | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<AuthSession>;
-    if (!parsed.accessToken || !parsed.user?.id || !parsed.user?.email) return null;
+    if (!parsed.accessToken || !parsed.user?.id || !parsed.user?.email)
+      return null;
     return {
       accessToken: parsed.accessToken,
       user: {
@@ -34,7 +35,11 @@ function parseSession(raw: string): AuthSession | null {
 
 export function useRequireAuth(redirectTo = "/login") {
   const router = useRouter();
-  const ready = useSyncExternalStore(subscribeNoop, getHydratedSnapshot, getServerHydratedSnapshot);
+  const ready = useSyncExternalStore(
+    subscribeNoop,
+    getHydratedSnapshot,
+    getServerHydratedSnapshot,
+  );
   const sessionRaw = useSyncExternalStore(
     subscribeNoop,
     getClientSessionRawSnapshot,
@@ -50,7 +55,10 @@ export function useRequireAuth(redirectTo = "/login") {
   return { session, ready };
 }
 
-export function logoutAndRedirect(router: ReturnType<typeof useRouter>, redirectTo = "/login") {
+export function logoutAndRedirect(
+  router: ReturnType<typeof useRouter>,
+  redirectTo = "/login",
+) {
   clearAuthSession();
   router.replace(redirectTo);
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Clock3 } from "lucide-react";
+import { toast } from "react-toastify";
 
 import { WorkspaceNav } from "@/components/workspace-nav";
 import { Button } from "@/components/ui/button";
@@ -35,10 +36,19 @@ export default function HistoryPage() {
       setLoading(true);
       setError("");
       try {
-        const result = await fetchJson<RunSummary[]>("/research/history", { method: "GET" });
+        const result = await fetchJson<RunSummary[]>("/research/history", {
+          method: "GET",
+        });
         if (mounted) setRuns(result);
       } catch (err: unknown) {
-        if (mounted) setError(err instanceof Error ? err.message : "Failed to load history.");
+        if (mounted) {
+          setError(
+            err instanceof Error ? err.message : "Failed to load history.",
+          );
+          toast.error(
+            err instanceof Error ? err.message : "Failed to load history.",
+          );
+        }
       } finally {
         if (mounted) setLoading(false);
       }
@@ -58,19 +68,25 @@ export default function HistoryPage() {
         <div className="rm-hero">
           <p className="rm-mono-label">RESEARCH HISTORY</p>
           <h1>Previous runs</h1>
-          <p className="rm-subtitle">Open any run to review its report and task outputs.</p>
+          <p className="rm-subtitle">
+            Open any run to review its report and task outputs.
+          </p>
         </div>
 
         <section className="rm-panel rm-form">
           {loading ? <p className="rm-muted">Loading history...</p> : null}
-          {error ? <p className="rm-error">{error}</p> : null}
           {!loading && !error && !runs.length ? (
-            <p className="rm-muted">No runs yet. Start one from the Research page.</p>
+            <p className="rm-muted">
+              No runs yet. Start one from the Research page.
+            </p>
           ) : null}
           <ul className="rm-history-list">
             {runs.map((run) => (
               <li key={run.id} className="rm-history-item">
-                <button type="button" onClick={() => router.push(`/app/history/${run.id}`)}>
+                <button
+                  type="button"
+                  onClick={() => router.push(`/history/${run.id}`)}
+                >
                   <div className="rm-task-item-head">
                     <span>{run.topic}</span>
                     <small>{run.status}</small>
@@ -86,7 +102,10 @@ export default function HistoryPage() {
           </ul>
 
           <div className="rm-actions">
-            <Button className="rm-btn rm-btn-dark" onClick={() => router.push("/app/research")}>
+            <Button
+              className="rm-btn rm-btn-dark"
+              onClick={() => router.push("/research")}
+            >
               New Run
               <ArrowRight className="size-4" />
             </Button>

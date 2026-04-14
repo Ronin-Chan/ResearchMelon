@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { UserPlus } from "lucide-react";
+import { toast } from "react-toastify";
 
 import { Button } from "@/components/ui/button";
 import { fetchJson } from "@/lib/api";
@@ -21,15 +22,13 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (password !== confirmPassword) {
-      setError("Passwords do not match.");
+      toast.error("Passwords do not match.");
       return;
     }
-    setError("");
     setLoading(true);
     try {
       const result = await fetchJson<AuthResponse>("/auth/register", {
@@ -37,9 +36,9 @@ export default function RegisterPage() {
         body: JSON.stringify({ email, password }),
       });
       saveAuthSession({ accessToken: result.access_token, user: result.user });
-      router.replace("/app");
+      router.replace("/dashboard");
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Registration failed.");
+      toast.error(err instanceof Error ? err.message : "Registration failed.");
     } finally {
       setLoading(false);
     }
@@ -53,7 +52,9 @@ export default function RegisterPage() {
           <div className="rm-hero">
             <p className="rm-mono-label">GET STARTED</p>
             <h1>Create Account</h1>
-            <p className="rm-subtitle">Register once, then keep your research history in one place.</p>
+            <p className="rm-subtitle">
+              Register once, then keep your research history in one place.
+            </p>
           </div>
           <form className="rm-panel rm-form rm-auth-form" onSubmit={onSubmit}>
             <label className="rm-field">
@@ -88,15 +89,23 @@ export default function RegisterPage() {
               />
             </label>
             <div className="rm-actions">
-              <Button className="rm-btn rm-btn-dark" type="submit" disabled={loading}>
+              <Button
+                className="rm-btn rm-btn-dark"
+                type="submit"
+                disabled={loading}
+              >
                 <UserPlus className="size-4" />
                 {loading ? "Creating..." : "Register"}
               </Button>
-              <Button className="rm-btn rm-btn-ghost" variant="ghost" type="button" onClick={() => router.push("/")}>
+              <Button
+                className="rm-btn rm-btn-ghost"
+                variant="ghost"
+                type="button"
+                onClick={() => router.push("/")}
+              >
                 Back Home
               </Button>
             </div>
-            {error ? <p className="rm-error">{error}</p> : null}
             <p className="rm-auth-switch">
               <span>Already have an account?</span>
               <Link className="rm-auth-link" href="/login">
