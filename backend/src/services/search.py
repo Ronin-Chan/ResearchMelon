@@ -7,7 +7,7 @@ from typing import Iterable
 
 from ddgs import DDGS
 
-from config import SearchAPI
+from core.config import SearchAPI
 
 SUPPORTED_SEARCH_BACKENDS = {SearchAPI.DUCKDUCKGO.value, SearchAPI.ADVANCED.value}
 

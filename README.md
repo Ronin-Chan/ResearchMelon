@@ -1,8 +1,8 @@
-﻿# KnowledgeMelon
+# ResearchMelon
 
-KnowledgeMelon is a personal AI knowledge workspace built around three ideas: retrieve your own knowledge, remember what matters, and make every answer traceable.
+ResearchMelon is an AI deep-research workspace that turns a topic into a structured, source-backed report through a planner-researcher-synthesizer workflow.
 
-It combines document-based **RAG**, long-term memory, conversation summarization, and an insights dashboard into one product-style workspace.
+It combines account-based access, streaming run progress, per-user research history, and report export in one full-stack app.
 
 ---
 
@@ -10,82 +10,71 @@ It combines document-based **RAG**, long-term memory, conversation summarization
 
 ### Project Overview
 
-KnowledgeMelon is a full-stack AI assistant for a private, searchable, and memory-aware knowledge workspace.
+ResearchMelon is a full-stack AI research assistant built for fast topic exploration and reproducible report generation.
 
 The project focuses on a few practical goals:
 
-- chat with your documents instead of relying only on model memory
-- preserve user preferences and long-term facts
-- keep conversations manageable even when they become long
-- inspect retrieval quality and answer quality instead of treating the model as a black box
+- break a complex topic into actionable research tasks
+- stream run progress to the UI in real time
+- keep each user's runs isolated and persisted in PostgreSQL
+- support runtime LLM/search settings without redeploying backend defaults
 
 ### Key Highlights
 
-- Multi-model chat support through a unified provider layer
-- Custom model management with user-defined model IDs, display names, providers, base URLs, context windows, and pinned ordering
-- RAG pipeline with document upload, parsing, chunking, embeddings, and similarity search
-- Long-term memory with TTL, conflict policy, and auto-extraction from conversations
-- Conversation summarization to keep context compact and stable
-- Answer citations and source previews to make responses explainable
-- Metrics dashboard for retrieval quality, answer quality, knowledge health, and memory health
-- User-level data isolation so each account keeps its own knowledge base and memories
+- 3-agent workflow: planner -> researcher -> synthesizer (LangGraph)
+- Real-time SSE streaming for task status, source updates, summaries, and final report
+- JWT auth with register/login/me endpoints and protected frontend routes
+- Per-user run history with list/detail views backed by PostgreSQL
+- Topic assist endpoint to polish rough topic hints before running research
+- Runtime-configurable provider/model/base URL/search/retry/timeout settings
+- Final report export to Markdown, Word (`.docx`), and PDF
 
 ### Tech Stack
 
 #### Frontend
 
-- Next.js 16
+- Next.js 16 (App Router)
 - React 19
 - TypeScript
 - Tailwind CSS 4
 - Zustand
-- Radix UI / shadcn-style components
-- Lucide React
-- React Markdown
+- React Markdown + remark-gfm
+- React Toastify
+- jsPDF + docx + file-saver
 
 #### Backend
 
 - FastAPI
-- SQLAlchemy async
+- SQLAlchemy
 - PostgreSQL
-- pgvector
 - Python 3.11
 - Pydantic v2
 - Uvicorn
 
-#### AI and Retrieval
+#### AI and Research
 
-- LangChain
-- LiteLLM
+- LangGraph
 - OpenAI SDK
-- LangChain OpenAI
-- Tiktoken
-- ZhipuAI SDK
-- Ollama integration
-
-#### Document Processing
-
-- PyMuPDF
-- pdfplumber
-- python-docx
-- RapidOCR
+- DeepSeek-compatible runtime support
+- DuckDuckGo Search via `ddgs`
 
 ### Project Structure
 
 ```text
-KnowledgeMelon/
-  frontend/        Next.js App Router application
-    app/           Pages and route-level UI
-    components/    Shared UI and layout components
-    lib/           API helpers, i18n, utilities
-    stores/        Zustand state stores
-  backend/         FastAPI service
-    api/           Route handlers
-    services/      Business logic
-    models/        SQLAlchemy entities and schemas
-    core/          Database, auth, settings
-  docker-compose.yml
-  docker-compose.postgres.yml
+ResearchMelon/
+  frontend/                 Next.js frontend
+    src/app/                App routes (landing, auth, workspace pages)
+    src/components/         Shared UI components
+    src/lib/                Auth, API helpers, exports, settings utilities
+    src/proxy.ts            Route protection + auth-page redirect logic
+  backend/                  FastAPI backend
+    src/api/routes/         auth, health, research routes
+    src/api/schemas/        request/response schemas
+    src/core/               config, auth, database
+    src/services/           LLM, search, LangGraph orchestration
+    src/models/             workflow data models
+  docker-compose.yml        PostgreSQL service for local development
+  DESIGN.md                 UI design language reference
   README.md
 ```
 
@@ -93,43 +82,65 @@ KnowledgeMelon/
 
 #### Prerequisites
 
-- Node.js 20 or newer
-- Python 3.11 or newer
+- Node.js 20+
+- Python 3.11+
 - Docker and Docker Compose
 
-#### 1. Configure the backend
+#### 1. Start PostgreSQL
+
+```bash
+docker-compose up -d
+```
+
+This starts PostgreSQL at host port `5433`.
+
+#### 2. Configure the backend
 
 Create `backend/.env`:
 
 ```env
-DATABASE_URL=postgresql://postgres:postgres@localhost:5433/knowledge_melon
-OPENAI_API_KEY=your_key_here
-APP_SECRET=your_secret_here
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_EMBEDDING_MODEL=nomic-embed-text
-# Optional if your Ollama endpoint requires credentials:
-# OLLAMA_API_KEY=your_token_here
-# OLLAMA_USERNAME=your_username
-# OLLAMA_PASSWORD=your_password
+HOST=0.0.0.0
+PORT=8000
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5433/research_melon
+JWT_SECRET_KEY=change-me-in-production
+JWT_EXPIRE_MINUTES=1440
+
+# Optional backend defaults (can be overridden by frontend runtime settings)
+LLM_PROVIDER=openai
+OPENAI_MODEL=gpt-5.1-mini
+OPENAI_BASE_URL=https://api.openai.com/v1
+DEEPSEEK_MODEL=deepseek-chat
+DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+SEARCH_API=duckduckgo
+MAX_PLANNING_TASKS=3
+MAX_SEARCH_RESULTS=5
+MAX_TASK_RETRIES=2
+LLM_TIMEOUT_SECONDS=60
 ```
 
-#### 2. Configure the frontend
+#### 3. Install backend dependencies and run API
+
+```bash
+cd backend
+python -m venv venv
+# Windows: .\venv\Scripts\activate
+# macOS/Linux: source venv/bin/activate
+pip install -r requirements.txt
+cd src
+python main.py
+```
+
+Backend base URL: `http://localhost:8000`
+
+#### 4. Configure and run frontend
 
 Create `frontend/.env.local`:
 
 ```env
-NEXT_PUBLIC_API_URL=http://localhost:8000
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ```
 
-#### 3. Start the database and backend
-
-```bash
-docker-compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
-```
-
-This starts the local PostgreSQL + pgvector stack and the backend service.
-
-#### 4. Start the frontend
+Then start frontend:
 
 ```bash
 cd frontend
@@ -137,7 +148,26 @@ npm install
 npm run dev
 ```
 
-Open the app in your browser and sign in or register to start using the workspace.
+Frontend URL: `http://localhost:3000`
+
+#### 5. Use the app
+
+1. Register or login.
+2. Open **Settings** and provide your API key.
+3. Start a run from **Research**.
+4. Review output in **History** and export reports.
+
+### API Summary
+
+- `GET /health`
+- `POST /auth/register`
+- `POST /auth/login`
+- `GET /auth/me`
+- `POST /research/topic-assist`
+- `POST /research` (non-streaming)
+- `POST /research/stream` (SSE)
+- `GET /research/history`
+- `GET /research/history/{run_id}`
 
 ---
 
@@ -145,142 +175,139 @@ Open the app in your browser and sign in or register to start using the workspac
 
 ### 项目简介
 
-KnowledgeMelon 是一个面向个人知识管理的 AI 工作台，核心目标是把“聊天、知识库、记忆、可追溯回答”整合到一个完整产品里。
+ResearchMelon 是一个 AI 深度研究工作台：输入研究主题后，系统会用 planner -> researcher -> synthesizer 三阶段流程生成结构化报告。
 
-它是一个更接近真实业务场景的 **RAG** 系统：
+它把账号体系、实时流式进度、历史留存和报告导出整合在一个全栈项目中。
 
-- 能上传自己的文档并基于知识库回答
-- 能记住用户的长期偏好和重要事实
-- 能把长对话压缩成摘要，避免上下文无限膨胀
-- 能展示引用来源和检索结果，让回答可解释
-- 能通过指标面板观察检索质量和回答质量
+项目核心目标：
 
-### 特色介绍
+- 把复杂问题拆成可执行研究任务
+- 通过 SSE 实时回传任务进度、来源和总结
+- 按用户隔离并持久化每次研究运行记录
+- 支持运行时切换模型/搜索/参数，不必改后端代码
 
-- **多模型统一接入**  
-  通过统一的 provider 层支持多种模型，不需要为每个模型单独写一套聊天逻辑。
+### 特色功能
 
-- **自定义模型管理**  
-  支持新增、编辑、删除自己的模型定义，可以配置模型 ID、显示名称、provider、base URL、上下文长度，并支持置顶排序，适合接入私有模型或代理服务。
-
-- **完整的 RAG 链路**  
-  文档上传后会经历解析、切块、向量化、相似度检索，再进入回答生成流程。
-
-- **长期记忆系统**  
-  支持记忆 TTL、冲突策略、自动抽取和向量检索，适合保存用户偏好和长期事实。
-
-- **对话摘要机制**  
-  当会话变长时自动生成摘要，只保留关键决策和未解决问题，减少上下文浪费。
-
-- **引用与来源展示**  
-  回答不是黑盒输出，前端会展示检索来源，方便用户理解答案来自哪里。
-
-- **指标面板**  
-  不只看“能不能答”，还看检索命中率、无结果率、引用覆盖率、回答成功率等。
-
-- **用户级数据隔离**  
-  每个用户只访问自己的知识库、记忆和对话记录，结构清晰，安全边界明确。
+- 基于 LangGraph 的三代理工作流
+- 实时流式事件（任务状态、来源更新、最终报告）
+- JWT 登录注册与受保护路由
+- PostgreSQL 持久化历史记录（列表 + 明细）
+- 主题优化（Topic Assist）：把粗略想法改写为可研究主题
+- 运行时参数配置：provider、model、base URL、搜索引擎、重试、超时
+- 最终报告支持 Markdown、Word、PDF 导出
 
 ### 技术栈
 
 #### 前端
 
-- Next.js 16
+- Next.js 16（App Router）
 - React 19
 - TypeScript
 - Tailwind CSS 4
 - Zustand
-- Radix UI / shadcn 风格组件
-- Lucide React
-- React Markdown
+- React Markdown + remark-gfm
+- React Toastify
+- jsPDF / docx / file-saver
 
 #### 后端
 
 - FastAPI
-- SQLAlchemy 异步 ORM
+- SQLAlchemy
 - PostgreSQL
-- pgvector
 - Python 3.11
 - Pydantic v2
 - Uvicorn
 
 #### AI 与检索
 
-- LangChain
-- LiteLLM
+- LangGraph
 - OpenAI SDK
-- LangChain OpenAI
-- Tiktoken
-- ZhipuAI SDK
-- Ollama 集成
-
-#### 文档处理
-
-- PyMuPDF
-- pdfplumber
-- python-docx
-- RapidOCR
+- DeepSeek 兼容运行时支持
+- ddgs（DuckDuckGo 搜索）
 
 ### 项目结构
 
 ```text
-KnowledgeMelon/
-  frontend/        Next.js 前端应用
-    app/           页面与路由级 UI
-    components/    公共组件与布局
-    lib/           API、国际化、工具函数
-    stores/        Zustand 状态管理
-  backend/         FastAPI 后端服务
-    api/           路由层
-    services/      业务逻辑层
-    models/        ORM 实体与数据结构
-    core/          数据库、认证、配置
-  docker-compose.yml
-  docker-compose.postgres.yml
+ResearchMelon/
+  frontend/                 Next.js 前端
+    src/app/                页面路由（首页、登录、工作台等）
+    src/components/         公共 UI 组件
+    src/lib/                认证、API、导出、设置工具
+    src/proxy.ts            路由鉴权与登录页重定向
+  backend/                  FastAPI 后端
+    src/api/routes/         auth、health、research 路由
+    src/api/schemas/        请求/响应模型
+    src/core/               配置、认证、数据库
+    src/services/           LLM、搜索、LangGraph 编排
+    src/models/             工作流数据模型
+  docker-compose.yml        本地 PostgreSQL
+  DESIGN.md                 UI 设计规范
   README.md
 ```
 
-### 怎么跑
+### 运行方式
 
-#### 1. 准备环境
+#### 运行前准备
 
-- Node.js 20 或以上
-- Python 3.11 或以上
-- Docker 和 Docker Compose
+- Node.js 20+
+- Python 3.11+
+- Docker + Docker Compose
+
+#### 1. 启动 PostgreSQL
+
+```bash
+docker-compose up -d
+```
+
+数据库会映射到宿主机端口 `5433`。
 
 #### 2. 配置后端
 
 创建 `backend/.env`：
 
 ```env
-DATABASE_URL=postgresql://postgres:postgres@localhost:5433/knowledge_melon
-OPENAI_API_KEY=your_key_here
-APP_SECRET=your_secret_here
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_EMBEDDING_MODEL=nomic-embed-text
-# 如果 Ollama 需要认证，可以继续配置：
-# OLLAMA_API_KEY=your_token_here
-# OLLAMA_USERNAME=your_username
-# OLLAMA_PASSWORD=your_password
+HOST=0.0.0.0
+PORT=8000
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5433/research_melon
+JWT_SECRET_KEY=change-me-in-production
+JWT_EXPIRE_MINUTES=1440
+
+# 可选后端默认值（可被前端运行时设置覆盖）
+LLM_PROVIDER=openai
+OPENAI_MODEL=gpt-5.1-mini
+OPENAI_BASE_URL=https://api.openai.com/v1
+DEEPSEEK_MODEL=deepseek-chat
+DEEPSEEK_BASE_URL=https://api.deepseek.com/v1
+SEARCH_API=duckduckgo
+MAX_PLANNING_TASKS=3
+MAX_SEARCH_RESULTS=5
+MAX_TASK_RETRIES=2
+LLM_TIMEOUT_SECONDS=60
 ```
 
-#### 3. 配置前端
+#### 3. 安装后端依赖并启动
+
+```bash
+cd backend
+python -m venv venv
+# Windows: .\venv\Scripts\activate
+# macOS/Linux: source venv/bin/activate
+pip install -r requirements.txt
+cd src
+python main.py
+```
+
+后端地址：`http://localhost:8000`
+
+#### 4. 配置并启动前端
 
 创建 `frontend/.env.local`：
 
 ```env
-NEXT_PUBLIC_API_URL=http://localhost:8000
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
 ```
 
-#### 4. 启动数据库和后端
-
-```bash
-docker-compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
-```
-
-这会启动本地 PostgreSQL + pgvector，以及后端服务。
-
-#### 5. 启动前端
+启动前端：
 
 ```bash
 cd frontend
@@ -288,4 +315,23 @@ npm install
 npm run dev
 ```
 
-打开浏览器后注册或登录，就可以开始使用知识工作台。
+前端地址：`http://localhost:3000`
+
+#### 5. 使用流程
+
+1. 注册或登录账号。
+2. 在 **Settings** 填写 API Key。
+3. 在 **Research** 发起研究任务。
+4. 在 **History** 查看历史并导出报告。
+
+### API 概览
+
+- `GET /health`
+- `POST /auth/register`
+- `POST /auth/login`
+- `GET /auth/me`
+- `POST /research/topic-assist`
+- `POST /research`（非流式）
+- `POST /research/stream`（SSE 流式）
+- `GET /research/history`
+- `GET /research/history/{run_id}`

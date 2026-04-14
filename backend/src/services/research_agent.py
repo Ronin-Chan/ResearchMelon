@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Any, Iterator
 
-from config import Configuration
-from llm import LLMClient
-from models import SummaryStateOutput, TodoItem
-from research_graph import ResearchGraphBuilder
+from core.config import Configuration
+from models.workflow import SummaryStateOutput, TodoItem
+from services.llm import LLMClient
+from services.research_graph import ResearchGraphBuilder
 from services.search import WebSearchService
 
 

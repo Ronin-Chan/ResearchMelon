@@ -8,9 +8,9 @@ from typing import Annotated, Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from config import Configuration
-from llm import LLMClient, LLMAuthorizationError
-from prompts import (
+from core.config import Configuration
+from services.llm import LLMClient, LLMAuthorizationError
+from services.prompts import (
     PLANNER_SYSTEM_PROMPT,
     REPORT_SYSTEM_PROMPT,
     RESEARCH_SUMMARY_SYSTEM_PROMPT,

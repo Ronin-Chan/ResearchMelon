@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException, Request, status
 from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
-from database import JWT_EXPIRE_MINUTES, JWT_SECRET_KEY, User, get_db
+from core.database import JWT_EXPIRE_MINUTES, JWT_SECRET_KEY, User, get_db
 
 
 # Use bcrypt_sha256 so password hashing supports arbitrary-length passwords.

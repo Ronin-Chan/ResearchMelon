@@ -44,7 +44,7 @@ class Configuration(BaseModel):
 
     @classmethod
     def from_env(cls, overrides: Optional[dict[str, Any]] = None) -> "Configuration":
-        env_path = Path(__file__).resolve().parents[1] / ".env"
+        env_path = Path(__file__).resolve().parents[2] / ".env"
         load_dotenv(env_path, override=False)
 
         raw: dict[str, Any] = {}

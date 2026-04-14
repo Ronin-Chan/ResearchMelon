@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { LogIn } from "lucide-react";
 import { toast } from "react-toastify";
 
@@ -18,6 +18,7 @@ type AuthResponse = {
 
 export default function LoginPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -31,7 +32,12 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       saveAuthSession({ accessToken: result.access_token, user: result.user });
-      router.replace("/dashboard");
+      const next = searchParams.get("next");
+      const target =
+        next && next.startsWith("/") && !next.startsWith("//")
+          ? next
+          : "/dashboard";
+      window.location.assign(target);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "Login failed.");
     } finally {
