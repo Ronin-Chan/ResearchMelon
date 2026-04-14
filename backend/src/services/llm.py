@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterator
 from typing import Any
 
 from openai import OpenAI
@@ -55,7 +56,6 @@ class LLMClient:
                 if self._is_authorization_error(exc):
                     raise LLMAuthorizationError(self._build_authorization_error_message(exc, model)) from exc
 
-                # Some models (for example gpt-5-mini) reject custom temperature values.
                 if "temperature" in request_base and self._rejects_temperature(exc):
                     try:
                         request_without_temperature = dict(request_base)
@@ -77,6 +77,42 @@ class LLMClient:
 
         raise RuntimeError(f"LLM call failed after {attempts} attempts: {last_error}")
 
+    def complete_stream(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        model: str,
+        temperature: float = 0.1,
+        max_tokens: int = 1200,
+    ) -> Iterator[str]:
+        request_base = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "stream": True,
+        }
+        if self._supports_custom_temperature(model) and temperature != 1:
+            request_base["temperature"] = temperature
+
+        try:
+            stream = self._create_completion_stream(request_base, max_tokens)
+        except Exception as exc:
+            if self._is_authorization_error(exc):
+                raise LLMAuthorizationError(self._build_authorization_error_message(exc, model)) from exc
+            if "temperature" in request_base and self._rejects_temperature(exc):
+                request_base.pop("temperature", None)
+                stream = self._create_completion_stream(request_base, max_tokens)
+            else:
+                raise
+
+        for chunk in stream:
+            piece = self._extract_delta_content(chunk)
+            if piece:
+                yield piece
+
     def _create_completion(self, request_base: dict[str, Any], max_tokens: int):
         try:
             return self.client.chat.completions.create(
@@ -90,6 +126,49 @@ class LLMClient:
                 **request_base,
                 max_completion_tokens=max_tokens,
             )
+
+    def _create_completion_stream(self, request_base: dict[str, Any], max_tokens: int):
+        try:
+            return self.client.chat.completions.create(
+                **request_base,
+                max_tokens=max_tokens,
+            )
+        except Exception as exc:
+            if not self._requires_max_completion_tokens(exc):
+                raise
+            return self.client.chat.completions.create(
+                **request_base,
+                max_completion_tokens=max_tokens,
+            )
+
+    @staticmethod
+    def _extract_delta_content(chunk: Any) -> str:
+        choices = getattr(chunk, "choices", None) or []
+        if not choices:
+            return ""
+        delta = getattr(choices[0], "delta", None)
+        if delta is None:
+            return ""
+        content = getattr(delta, "content", None)
+
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts: list[str] = []
+            for item in content:
+                if isinstance(item, str):
+                    parts.append(item)
+                    continue
+                text_value = getattr(item, "text", None)
+                if isinstance(text_value, str):
+                    parts.append(text_value)
+                    continue
+                if isinstance(item, dict):
+                    value = item.get("text") or item.get("content")
+                    if isinstance(value, str):
+                        parts.append(value)
+            return "".join(parts)
+        return ""
 
     @staticmethod
     def _is_authorization_error(exc: Exception) -> bool:
@@ -133,7 +212,6 @@ class LLMClient:
         provider = (self.config.llm_provider or "openai").strip().lower()
         if provider != "openai":
             return True
-        # Reasoning and GPT-5 families commonly only support the default temperature.
         return not (
             model_name.startswith("gpt-5")
             or model_name.startswith("o1")

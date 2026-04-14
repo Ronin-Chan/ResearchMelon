@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -22,4 +24,17 @@ class AuthResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: dict[str, str]
+
+
+class UserSettingsUpsertPayload(BaseModel):
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class UserSettingsResponse(BaseModel):
+    settings: dict[str, Any] = Field(default_factory=dict)
+    has_server_api_key: bool = False
+
+
+class UserApiKeyPayload(BaseModel):
+    api_key: str = Field(min_length=1, max_length=500)
 

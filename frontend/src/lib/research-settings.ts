@@ -10,7 +10,11 @@ export type ResearchSettings = {
   maxSearchResults: string;
   maxTaskRetries: string;
   llmTimeoutSeconds: string;
+  evidenceConfidenceThreshold: string;
+  highConfidenceSourcesOnly: boolean;
 };
+
+export type ServerStoredSettings = Omit<ResearchSettings, "apiKey">;
 
 export const DEFAULT_SETTINGS: ResearchSettings = {
   apiKey: "",
@@ -22,6 +26,8 @@ export const DEFAULT_SETTINGS: ResearchSettings = {
   maxSearchResults: "5",
   maxTaskRetries: "2",
   llmTimeoutSeconds: "60",
+  evidenceConfidenceThreshold: "0.55",
+  highConfidenceSourcesOnly: false,
 };
 
 function normalize(
@@ -60,6 +66,12 @@ export function toResearchPayload(topic: string, settings: ResearchSettings) {
     const n = Number(trimmed);
     return Number.isFinite(n) ? n : undefined;
   };
+  const parseOptionalFloat = (value: string): number | undefined => {
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : undefined;
+  };
 
   const apiKey = settings.apiKey.trim();
 
@@ -75,5 +87,38 @@ export function toResearchPayload(topic: string, settings: ResearchSettings) {
     max_search_results: parseOptionalInt(settings.maxSearchResults),
     max_task_retries: parseOptionalInt(settings.maxTaskRetries),
     llm_timeout_seconds: parseOptionalInt(settings.llmTimeoutSeconds),
+    evidence_confidence_threshold: parseOptionalFloat(
+      settings.evidenceConfidenceThreshold,
+    ),
+    high_confidence_sources_only: settings.highConfidenceSourcesOnly,
   };
+}
+
+export function toServerSettings(
+  settings: ResearchSettings,
+): ServerStoredSettings {
+  return {
+    llmProvider: settings.llmProvider,
+    model: settings.model,
+    baseUrl: settings.baseUrl,
+    searchApi: settings.searchApi,
+    maxPlanningTasks: settings.maxPlanningTasks,
+    maxSearchResults: settings.maxSearchResults,
+    maxTaskRetries: settings.maxTaskRetries,
+    llmTimeoutSeconds: settings.llmTimeoutSeconds,
+    evidenceConfidenceThreshold: settings.evidenceConfidenceThreshold,
+    highConfidenceSourcesOnly: settings.highConfidenceSourcesOnly,
+  };
+}
+
+export function applyServerSettings(
+  local: ResearchSettings,
+  server: Partial<ServerStoredSettings> | null | undefined,
+): ResearchSettings {
+  if (!server) return local;
+  return normalize({
+    ...local,
+    ...server,
+    apiKey: local.apiKey,
+  });
 }

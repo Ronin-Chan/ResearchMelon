@@ -63,6 +63,34 @@ Write a concise summary (120-220 words) including:
 def build_report_prompt(topic: str, completed_tasks: list[dict[str, Any]]) -> str:
     task_lines: list[str] = []
     for task in completed_tasks:
+        evidence_lines: list[str] = []
+        raw_evidence = task.get("evidence")
+        if isinstance(raw_evidence, list):
+            for item in raw_evidence[:5]:
+                if not isinstance(item, dict):
+                    continue
+                claim = str(item.get("claim") or "").strip()
+                confidence = item.get("confidence")
+                sources = item.get("sources")
+                source_lines: list[str] = []
+                if isinstance(sources, list):
+                    for source in sources[:3]:
+                        if not isinstance(source, dict):
+                            continue
+                        source_lines.append(
+                            f"- {source.get('title') or 'source'}: {source.get('url') or 'n/a'}"
+                        )
+                evidence_lines.append(
+                    "\n".join(
+                        [
+                            f"Claim: {claim}",
+                            f"Confidence: {confidence}",
+                            "Mapped sources:",
+                            "\n".join(source_lines) if source_lines else "- none",
+                        ]
+                    )
+                )
+
         task_lines.append(
             "\n".join(
                 [
@@ -71,6 +99,7 @@ def build_report_prompt(topic: str, completed_tasks: list[dict[str, Any]]) -> st
                     f"Query: {task.get('query')}",
                     f"Summary: {task.get('summary') or 'No summary generated.'}",
                     f"Sources:\n{task.get('sources_summary') or 'No sources.'}",
+                    f"Evidence:\n{chr(10).join(evidence_lines) if evidence_lines else 'No mapped evidence.'}",
                 ]
             )
         )
