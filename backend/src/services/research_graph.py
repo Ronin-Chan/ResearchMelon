@@ -1,12 +1,15 @@
-﻿"""LangGraph workflow for 3-agent deep research."""
+﻿"""LangGraph-inspired workflow orchestration for deep research."""
 
 from __future__ import annotations
 
 import operator
+import queue
+import re
+import time
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from typing import Annotated, Any, TypedDict
-
-from langgraph.graph import END, START, StateGraph
 
 from core.config import Configuration
 from services.llm import LLMClient, LLMAuthorizationError
@@ -18,12 +21,13 @@ from services.prompts import (
     build_report_prompt,
     build_task_summary_prompt,
 )
-from services.search import WebSearchService, format_sources_for_event
+from services.search import WebSearchService, format_sources_for_event, source_to_dict
 
 
 class ResearchGraphState(TypedDict, total=False):
     topic: str
     requested_search_api: str | None
+    approved_tasks: list[dict[str, Any]]
     tasks: list[dict[str, Any]]
     final_report: str
     events: Annotated[list[dict[str, Any]], operator.add]
@@ -36,24 +40,86 @@ class ResearchGraphBuilder:
         self.llm = llm_client
         self.search = search_service
 
-    def build(self):
-        graph = StateGraph(ResearchGraphState)
-        graph.add_node("planner", self._planner_node)
-        graph.add_node("researcher", self._researcher_node)
-        graph.add_node("synthesizer", self._synthesizer_node)
+    def plan(self, topic: str, approved_tasks: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        if approved_tasks:
+            tasks = self._normalize_tasks(approved_tasks, topic)
+            events = [
+                {"type": "status", "message": "Using user-approved task list."},
+                {"type": "todo_list", "tasks": deepcopy(tasks), "step": 0},
+            ]
+            return tasks, events
 
-        graph.add_edge(START, "planner")
-        graph.add_edge("planner", "researcher")
-        graph.add_edge("researcher", "synthesizer")
-        graph.add_edge("synthesizer", END)
+        tasks, planner_events = self._planner_node(topic)
+        return tasks, planner_events
 
-        return graph.compile()
+    def run_stream(
+        self,
+        *,
+        topic: str,
+        requested_search_api: str | None,
+        approved_tasks: list[dict[str, Any]] | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        tasks, planner_events = self.plan(topic, approved_tasks)
+        for event in planner_events:
+            yield event
 
-    def _planner_node(self, state: ResearchGraphState) -> ResearchGraphState:
-        topic = state.get("topic", "").strip()
+        if not tasks:
+            yield {"type": "error", "detail": "Planner produced no tasks."}
+            return
+
+        requested_backend = requested_search_api or self.config.search_api.value
+        yield {"type": "status", "message": "Researcher agent is collecting and validating sources in parallel."}
+        max_workers = min(max(1, int(self.config.researcher_max_concurrency)), max(1, len(tasks)))
+        yield {
+            "type": "status",
+            "message": (
+                f"Researcher concurrency set to {max_workers} workers "
+                f"(configured={self.config.researcher_max_concurrency}, tasks={len(tasks)})."
+            ),
+        }
+
+        task_by_id: dict[int, dict[str, Any]] = {int(task["id"]): deepcopy(task) for task in tasks}
+        work_queue: queue.Queue[dict[str, Any]] = queue.Queue()
+
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = [
+                executor.submit(
+                    self._research_task_worker,
+                    topic,
+                    requested_backend,
+                    deepcopy(task),
+                    work_queue,
+                )
+                for task in tasks
+            ]
+
+            completed = 0
+            total = len(tasks)
+            while completed < total:
+                event = work_queue.get()
+                if event.get("type") == "_task_done":
+                    completed += 1
+                    finished_task = event.get("task")
+                    if isinstance(finished_task, dict):
+                        task_id = int(finished_task.get("id", 0))
+                        if task_id in task_by_id:
+                            task_by_id[task_id] = finished_task
+                    continue
+                yield event
+
+            for future in futures:
+                future.result()
+
+        completed_tasks = [task_by_id[key] for key in sorted(task_by_id.keys())]
+
+        yield {"type": "status", "message": "Synthesizer agent is drafting the final report."}
+        report = self._synthesize_report(topic, completed_tasks)
+        yield {"type": "final_report", "report": report, "note_id": None, "note_path": None}
+
+    def _planner_node(self, topic: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         events: list[dict[str, Any]] = [{"type": "status", "message": "Planner agent is decomposing the topic."}]
-
         tasks: list[dict[str, Any]] = []
+
         try:
             payload = self.llm.complete_json(
                 system_prompt=PLANNER_SYSTEM_PROMPT,
@@ -63,81 +129,92 @@ class ResearchGraphBuilder:
             )
             raw_tasks = payload.get("tasks")
             if isinstance(raw_tasks, list):
-                for index, task in enumerate(raw_tasks[: self.config.max_planning_tasks], start=1):
-                    if not isinstance(task, dict):
-                        continue
-                    title = str(task.get("title") or f"Task {index}").strip()
-                    intent = str(task.get("intent") or "Collect reliable information").strip()
-                    query = str(task.get("query") or topic).strip() or topic
-                    tasks.append(
-                        {
-                            "id": index,
-                            "title": title,
-                            "intent": intent,
-                            "query": query,
-                            "status": "pending",
-                            "summary": "",
-                            "sources_summary": "",
-                            "note_id": None,
-                            "note_path": None,
-                        }
-                    )
+                tasks = self._normalize_tasks(raw_tasks, topic)
         except LLMAuthorizationError:
             raise
         except Exception as exc:
             events.append({"type": "status", "message": f"Planner fallback activated: {exc}"})
 
         if not tasks:
-            tasks = [
-                {
-                    "id": 1,
-                    "title": "Baseline landscape",
-                    "intent": "Map current state and key definitions",
-                    "query": topic,
-                    "status": "pending",
-                    "summary": "",
-                    "sources_summary": "",
-                    "note_id": None,
-                    "note_path": None,
-                },
-                {
-                    "id": 2,
-                    "title": "Recent developments",
-                    "intent": "Identify latest changes and signals",
-                    "query": f"{topic} latest developments",
-                    "status": "pending",
-                    "summary": "",
-                    "sources_summary": "",
-                    "note_id": None,
-                    "note_path": None,
-                },
-                {
-                    "id": 3,
-                    "title": "Risks and opportunities",
-                    "intent": "Compare upside, downside, and tradeoffs",
-                    "query": f"{topic} risks opportunities analysis",
-                    "status": "pending",
-                    "summary": "",
-                    "sources_summary": "",
-                    "note_id": None,
-                    "note_path": None,
-                },
-            ][: self.config.max_planning_tasks]
+            tasks = self._normalize_tasks(
+                [
+                    {
+                        "id": 1,
+                        "title": "Baseline landscape",
+                        "intent": "Map current state and key definitions",
+                        "query": topic,
+                    },
+                    {
+                        "id": 2,
+                        "title": "Recent developments",
+                        "intent": "Identify latest changes and signals",
+                        "query": f"{topic} latest developments",
+                    },
+                    {
+                        "id": 3,
+                        "title": "Risks and opportunities",
+                        "intent": "Compare upside, downside, and tradeoffs",
+                        "query": f"{topic} risks opportunities analysis",
+                    },
+                ][: self.config.max_planning_tasks],
+                topic,
+            )
 
         events.append({"type": "todo_list", "tasks": deepcopy(tasks), "step": 0})
-        return {"tasks": tasks, "events": events}
+        return tasks, events
 
-    def _researcher_node(self, state: ResearchGraphState) -> ResearchGraphState:
-        tasks = deepcopy(state.get("tasks", []))
-        topic = state.get("topic", "")
-        requested_backend = state.get("requested_search_api") or self.config.search_api.value
+    def _normalize_tasks(self, raw_tasks: list[dict[str, Any]], topic: str) -> list[dict[str, Any]]:
+        tasks: list[dict[str, Any]] = []
+        for index, task in enumerate(raw_tasks[: self.config.max_planning_tasks], start=1):
+            if not isinstance(task, dict):
+                continue
+            title = str(task.get("title") or f"Task {index}").strip()
+            intent = str(task.get("intent") or "Collect reliable information").strip()
+            query = str(task.get("query") or topic).strip() or topic
+            task_id = task.get("id")
+            if isinstance(task_id, int):
+                normalized_id = task_id
+            elif isinstance(task_id, str) and task_id.isdigit():
+                normalized_id = int(task_id)
+            else:
+                normalized_id = index
 
-        events: list[dict[str, Any]] = [{"type": "status", "message": "Researcher agent is collecting sources."}]
+            tasks.append(
+                {
+                    "id": normalized_id,
+                    "title": title,
+                    "intent": intent,
+                    "query": query,
+                    "status": "pending",
+                    "summary": "",
+                    "sources_summary": "",
+                    "source_items": [],
+                    "evidence": [],
+                    "note_id": None,
+                    "note_path": None,
+                }
+            )
+        return tasks
 
-        for task in tasks:
-            task_id = task["id"]
+    def _research_task_worker(
+        self,
+        topic: str,
+        requested_backend: str,
+        task: dict[str, Any],
+        out_queue: queue.Queue[dict[str, Any]],
+    ) -> None:
+        task_id = int(task.get("id", 0))
+        task_started = time.perf_counter()
+
+        def emit(event: dict[str, Any]) -> None:
+            out_queue.put(event)
+
+        done_emitted = False
+        try:
+            local_llm = LLMClient(self.config)
             task["status"] = "in_progress"
-            events.append(
+            emit({"type": "task_metrics", "task_id": task_id, "phase": "started", "elapsed_ms": 0})
+            emit(
                 {
                     "type": "task_status",
                     "task_id": task_id,
@@ -149,16 +226,23 @@ class ResearchGraphBuilder:
                     "note_path": None,
                 }
             )
+            emit(
+                {
+                    "type": "status",
+                    "task_id": task_id,
+                    "message": f"Task {task_id} started web search: {task.get('query')}",
+                }
+            )
 
             query = str(task.get("query") or topic).strip() or topic
             sources, backend, notices = self.search.search(query, requested_backend)
             for notice in notices:
-                events.append({"type": "status", "message": notice, "task_id": task_id})
+                emit({"type": "status", "message": notice, "task_id": task_id})
 
             if not sources:
                 task["status"] = "skipped"
                 task["summary"] = "No sources were retrieved for this task."
-                events.append(
+                emit(
                     {
                         "type": "task_status",
                         "task_id": task_id,
@@ -168,21 +252,36 @@ class ResearchGraphBuilder:
                         "query": task.get("query"),
                         "summary": task["summary"],
                         "sources_summary": "",
+                        "source_items": [],
+                        "evidence": [],
                         "note_id": None,
                         "note_path": None,
                     }
                 )
-                continue
+                emit(
+                    {
+                        "type": "task_metrics",
+                        "task_id": task_id,
+                        "phase": "finished",
+                        "elapsed_ms": int((time.perf_counter() - task_started) * 1000),
+                    }
+                )
+                emit({"type": "_task_done", "task": task})
+                done_emitted = True
+                return
 
+            source_items = [source_to_dict(source) for source in sources]
             sources_summary = format_sources_for_event(sources)
             task["sources_summary"] = sources_summary
+            task["source_items"] = source_items
 
-            events.append(
+            emit(
                 {
                     "type": "sources",
                     "task_id": task_id,
                     "latest_sources": sources_summary,
                     "sources_summary": sources_summary,
+                    "source_items": source_items,
                     "raw_context": sources_summary,
                     "backend": backend,
                     "note_id": None,
@@ -190,31 +289,53 @@ class ResearchGraphBuilder:
                 }
             )
 
+            summary_pieces: list[str] = []
             try:
-                summary = self.llm.complete(
+                for chunk in local_llm.complete_stream(
+                    system_prompt=RESEARCH_SUMMARY_SYSTEM_PROMPT,
+                    user_prompt=build_task_summary_prompt(task, sources_summary),
+                    model=self.config.provider_model("researcher"),
+                    temperature=0.1,
+                    max_tokens=900,
+                ):
+                    summary_pieces.append(chunk)
+                    emit(
+                        {
+                            "type": "task_summary_chunk",
+                            "task_id": task_id,
+                            "content": chunk,
+                            "note_id": None,
+                        }
+                    )
+            except LLMAuthorizationError:
+                raise
+            except Exception:
+                # Keep a reliable fallback if streaming is not supported by the model/provider.
+                fallback_summary = local_llm.complete(
                     system_prompt=RESEARCH_SUMMARY_SYSTEM_PROMPT,
                     user_prompt=build_task_summary_prompt(task, sources_summary),
                     model=self.config.provider_model("researcher"),
                     temperature=0.1,
                     max_tokens=900,
                 )
-            except LLMAuthorizationError:
-                raise
-            except Exception as exc:
-                summary = f"Task summary generation failed: {exc}"
+                summary_pieces = [fallback_summary]
+                emit(
+                    {
+                        "type": "task_summary_chunk",
+                        "task_id": task_id,
+                        "content": fallback_summary,
+                        "note_id": None,
+                    }
+                )
 
+            summary = "".join(summary_pieces).strip()
             task["summary"] = summary
             task["status"] = "completed"
-
-            events.append(
-                {
-                    "type": "task_summary_chunk",
-                    "task_id": task_id,
-                    "content": summary,
-                    "note_id": None,
-                }
+            task["evidence"] = self._apply_evidence_threshold(
+                self._build_evidence(summary, source_items)
             )
-            events.append(
+
+            emit(
                 {
                     "type": "task_status",
                     "task_id": task_id,
@@ -224,36 +345,213 @@ class ResearchGraphBuilder:
                     "query": task.get("query"),
                     "summary": summary,
                     "sources_summary": sources_summary,
+                    "source_items": source_items,
+                    "evidence": task["evidence"],
                     "note_id": None,
                     "note_path": None,
                 }
             )
+            emit({"type": "task_evidence", "task_id": task_id, "evidence": task["evidence"]})
+            emit(
+                {
+                    "type": "task_metrics",
+                    "task_id": task_id,
+                    "phase": "finished",
+                    "elapsed_ms": int((time.perf_counter() - task_started) * 1000),
+                }
+            )
+            emit({"type": "_task_done", "task": task})
+            done_emitted = True
+        except LLMAuthorizationError as exc:
+            task["status"] = "failed"
+            task["summary"] = str(exc)
+            emit({"type": "error", "detail": str(exc), "task_id": task_id})
+            emit(
+                {
+                    "type": "task_status",
+                    "task_id": task_id,
+                    "status": "failed",
+                    "title": task.get("title"),
+                    "intent": task.get("intent"),
+                    "query": task.get("query"),
+                    "summary": task["summary"],
+                    "sources_summary": task.get("sources_summary", ""),
+                    "source_items": task.get("source_items", []),
+                    "evidence": task.get("evidence", []),
+                }
+            )
+            emit(
+                {
+                    "type": "task_metrics",
+                    "task_id": task_id,
+                    "phase": "failed",
+                    "elapsed_ms": int((time.perf_counter() - task_started) * 1000),
+                }
+            )
+            emit({"type": "_task_done", "task": task})
+            done_emitted = True
+        except Exception as exc:
+            task["status"] = "failed"
+            task["summary"] = f"Task processing failed: {exc}"
+            emit(
+                {
+                    "type": "task_status",
+                    "task_id": task_id,
+                    "status": "failed",
+                    "title": task.get("title"),
+                    "intent": task.get("intent"),
+                    "query": task.get("query"),
+                    "summary": task["summary"],
+                    "sources_summary": task.get("sources_summary", ""),
+                    "source_items": task.get("source_items", []),
+                    "evidence": task.get("evidence", []),
+                }
+            )
+            emit(
+                {
+                    "type": "task_metrics",
+                    "task_id": task_id,
+                    "phase": "failed",
+                    "elapsed_ms": int((time.perf_counter() - task_started) * 1000),
+                }
+            )
+            emit({"type": "_task_done", "task": task})
+            done_emitted = True
+        finally:
+            if not done_emitted:
+                emit({"type": "_task_done", "task": task})
 
-        return {"tasks": tasks, "events": events}
-
-    def _synthesizer_node(self, state: ResearchGraphState) -> ResearchGraphState:
-        topic = state.get("topic", "")
-        tasks = deepcopy(state.get("tasks", []))
+    def _synthesize_report(self, topic: str, tasks: list[dict[str, Any]]) -> str:
         completed = [task for task in tasks if task.get("status") == "completed"]
-
-        events: list[dict[str, Any]] = [{"type": "status", "message": "Synthesizer agent is drafting the final report."}]
-
+        prepared_completed = [self._prepare_task_for_report(task) for task in completed]
         try:
             report = self.llm.complete(
                 system_prompt=REPORT_SYSTEM_PROMPT,
-                user_prompt=build_report_prompt(topic, completed),
+                user_prompt=build_report_prompt(topic, prepared_completed),
                 model=self.config.provider_model("synthesizer"),
                 temperature=0.1,
                 max_tokens=2200,
             )
+            return report
         except LLMAuthorizationError:
             raise
         except Exception as exc:
             lines = [f"# Research Report\n\nTopic: {topic}\n", "## Task Outcomes"]
-            for task in completed:
+            for task in prepared_completed:
                 lines.append(f"- {task.get('title')}: {task.get('summary')}")
             lines.append(f"\nReport generation fallback used due to error: {exc}")
-            report = "\n".join(lines)
+            return "\n".join(lines)
 
-        events.append({"type": "final_report", "report": report, "note_id": None, "note_path": None})
-        return {"final_report": report, "events": events}
+    @staticmethod
+    def _tokenize(text: str) -> set[str]:
+        return {
+            token
+            for token in re.findall(r"[a-zA-Z][a-zA-Z0-9_-]{2,}", text.lower())
+            if token not in {"the", "and", "for", "with", "from", "that", "this"}
+        }
+
+    def _build_evidence(self, summary: str, source_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not summary or not source_items:
+            return []
+
+        sentences = [segment.strip() for segment in re.split(r"(?<=[.!?])\s+", summary) if segment.strip()]
+        evidence: list[dict[str, Any]] = []
+
+        for sentence in sentences[:8]:
+            sentence_tokens = self._tokenize(sentence)
+            if not sentence_tokens:
+                continue
+
+            scored_sources: list[tuple[float, dict[str, Any]]] = []
+            for source in source_items:
+                pool = f"{source.get('snippet', '')} {source.get('page_excerpt', '')}"
+                source_tokens = self._tokenize(pool)
+                if not source_tokens:
+                    continue
+                overlap = sentence_tokens.intersection(source_tokens)
+                score = len(overlap) / max(len(sentence_tokens), 1)
+                if score <= 0:
+                    continue
+                weighted = score * (0.6 + 0.4 * float(source.get("credibility_score", 0.0)))
+                scored_sources.append((weighted, source))
+
+            if not scored_sources:
+                continue
+
+            scored_sources.sort(key=lambda item: item[0], reverse=True)
+            top = scored_sources[:2]
+            confidence = min(0.99, round(sum(item[0] for item in top), 3))
+            evidence.append(
+                {
+                    "claim": sentence,
+                    "confidence": confidence,
+                    "sources": [
+                        {
+                            "title": src.get("title"),
+                            "url": src.get("url"),
+                            "credibility_score": src.get("credibility_score"),
+                            "citation_validated": src.get("citation_validated"),
+                        }
+                        for _, src in top
+                    ],
+                }
+            )
+
+        return evidence
+
+    def _apply_evidence_threshold(self, evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not self.config.high_confidence_sources_only:
+            return evidence
+
+        threshold = float(self.config.evidence_confidence_threshold)
+        filtered: list[dict[str, Any]] = []
+
+        for item in evidence:
+            confidence = float(item.get("confidence") or 0.0)
+            if confidence < threshold:
+                continue
+
+            next_item = dict(item)
+            sources = next_item.get("sources")
+            if isinstance(sources, list) and self.config.high_confidence_sources_only:
+                high_sources = [source for source in sources if self._is_high_confidence_source(source)]
+                if not high_sources:
+                    continue
+                next_item["sources"] = high_sources
+            filtered.append(next_item)
+        return filtered
+
+    def _prepare_task_for_report(self, task: dict[str, Any]) -> dict[str, Any]:
+        prepared = dict(task)
+        source_items = prepared.get("source_items")
+        evidence = prepared.get("evidence")
+
+        if isinstance(evidence, list):
+            prepared["evidence"] = self._apply_evidence_threshold(evidence)
+
+        if self.config.high_confidence_sources_only and isinstance(source_items, list):
+            high_sources = [source for source in source_items if self._is_high_confidence_source(source)]
+            prepared["source_items"] = high_sources
+            prepared["sources_summary"] = self._format_sources_summary(high_sources)
+        return prepared
+
+    def _is_high_confidence_source(self, source: dict[str, Any]) -> bool:
+        score = float(source.get("credibility_score") or 0.0)
+        validated = bool(source.get("citation_validated"))
+        return score >= float(self.config.evidence_confidence_threshold) and validated
+
+    @staticmethod
+    def _format_sources_summary(source_items: list[dict[str, Any]]) -> str:
+        if not source_items:
+            return "No high-confidence sources matched the configured threshold."
+        lines: list[str] = []
+        for source in source_items:
+            lines.append(f"* {source.get('title') or 'Untitled'} : {source.get('url') or ''}")
+            lines.append(f"Most relevant content from source: {source.get('snippet') or ''}")
+            lines.append(
+                "Credibility: "
+                f"{float(source.get('credibility_score') or 0.0):.2f} | Citation validated: "
+                f"{'yes' if source.get('citation_validated') else 'no'} | Domain: {source.get('domain') or 'unknown'}"
+            )
+            lines.append("")
+        return "\n".join(lines).strip()

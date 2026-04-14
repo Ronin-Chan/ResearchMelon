@@ -35,6 +35,9 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     research_runs: Mapped[list["ResearchRun"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    settings: Mapped["UserSettings | None"] = relationship(
+        back_populates="user", uselist=False, cascade="all, delete-orphan"
+    )
 
 
 class ResearchRun(Base):
@@ -58,6 +61,23 @@ class ResearchRun(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="research_runs")
+
+
+class UserSettings(Base):
+    __tablename__ = "user_settings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), unique=True, index=True)
+    settings_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    encrypted_api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    user: Mapped[User] = relationship(back_populates="settings")
 
 
 engine = create_engine(DATABASE_URL, future=True, pool_pre_ping=True)

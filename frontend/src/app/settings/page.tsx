@@ -1,24 +1,112 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { Play, Save } from "lucide-react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, Play, Save } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "react-toastify";
 
 import { WorkspaceNav } from "@/components/workspace-nav";
 import { Button } from "@/components/ui/button";
+import { fetchJson } from "@/lib/api";
 import {
+  applyServerSettings,
   ResearchSettings,
   loadSettings,
   saveSettings,
+  toServerSettings,
 } from "@/lib/research-settings";
 import { useRequireAuth } from "@/lib/use-auth";
 
-const PROVIDER_OPTIONS = ["openai", "deepseek"];
+type SelectOption = { value: string; label: string };
+
+const PROVIDER_OPTIONS: SelectOption[] = [
+  { value: "openai", label: "openai" },
+  { value: "deepseek", label: "deepseek" },
+];
 const SEARCH_OPTIONS = [
-  { value: "advanced", label: "Advanced (balanced mode)" },
+//   { value: "advanced", label: "Advanced (balanced mode)" },
   { value: "duckduckgo", label: "DuckDuckGo (basic mode)" },
 ];
+
+function StyledSelect({
+  value,
+  onChange,
+  options,
+  placeholder,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: SelectOption[];
+  placeholder: string;
+  ariaLabel: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  const selected = useMemo(
+    () => options.find((option) => option.value === value) ?? null,
+    [options, value],
+  );
+
+  useEffect(() => {
+    const onPointerDown = (event: MouseEvent) => {
+      if (!rootRef.current) return;
+      if (!rootRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, []);
+
+  return (
+    <div className={`rm-dropdown ${open ? "open" : ""}`} ref={rootRef}>
+      <button
+        type="button"
+        className="rm-dropdown-trigger"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span>{selected?.label ?? placeholder}</span>
+        <ChevronDown className="size-4 rm-dropdown-icon" />
+      </button>
+      {open ? (
+        <div className="rm-dropdown-menu" role="listbox" aria-label={ariaLabel}>
+          <button
+            type="button"
+            className={`rm-dropdown-option ${value === "" ? "selected" : ""}`}
+            onClick={() => {
+              onChange("");
+              setOpen(false);
+            }}
+          >
+            <span>{placeholder}</span>
+            {value === "" ? <Check className="size-4" /> : null}
+          </button>
+          {options.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={`rm-dropdown-option ${
+                value === option.value ? "selected" : ""
+              }`}
+              role="option"
+              aria-selected={value === option.value}
+              onClick={() => {
+                onChange(option.value);
+                setOpen(false);
+              }}
+            >
+              <span>{option.label}</span>
+              {value === option.value ? <Check className="size-4" /> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -26,6 +114,35 @@ export default function SettingsPage() {
   const [settings, setSettings] = useState<ResearchSettings>(() =>
     loadSettings(),
   );
+  const [hasServerApiKey, setHasServerApiKey] = useState(false);
+  const [savingServer, setSavingServer] = useState(false);
+  const [savingApiKeyCopy, setSavingApiKeyCopy] = useState(false);
+  const [removingApiKeyCopy, setRemovingApiKeyCopy] = useState(false);
+
+  useEffect(() => {
+    if (!ready || !session) return;
+    let active = true;
+    (async () => {
+      try {
+        const result = await fetchJson<{
+          settings: Partial<Omit<ResearchSettings, "apiKey">>;
+          has_server_api_key: boolean;
+        }>("/auth/settings");
+        if (!active) return;
+        setHasServerApiKey(Boolean(result.has_server_api_key));
+        setSettings((prev) => {
+          const merged = applyServerSettings(prev, result.settings);
+          saveSettings(merged);
+          return merged;
+        });
+      } catch {
+        // keep local-only behavior on transient errors
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [ready, session]);
 
   if (!ready || !session) return null;
 
@@ -36,11 +153,88 @@ export default function SettingsPage() {
       return next;
     });
   };
+  const updateBool = (key: keyof ResearchSettings, value: boolean) => {
+    setSettings((prev) => {
+      const next = { ...prev, [key]: value };
+      saveSettings(next);
+      return next;
+    });
+  };
 
   const onSave = (e: FormEvent) => {
     e.preventDefault();
-    saveSettings(settings);
-    toast.success("Settings saved locally.");
+    (async () => {
+      setSavingServer(true);
+      try {
+        saveSettings(settings);
+        await fetchJson<{
+          settings: Partial<Omit<ResearchSettings, "apiKey">>;
+          has_server_api_key: boolean;
+        }>("/auth/settings", {
+          method: "PUT",
+          body: JSON.stringify({ settings: toServerSettings(settings) }),
+        });
+        toast.success("Settings saved locally and synced to server.");
+      } catch (err: unknown) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : "Failed to sync settings to server.",
+        );
+      } finally {
+        setSavingServer(false);
+      }
+    })();
+  };
+
+  const saveEncryptedServerCopy = async () => {
+    const apiKey = settings.apiKey.trim();
+    if (!apiKey) {
+      toast.error("Enter API key first, then save encrypted server copy.");
+      return;
+    }
+    setSavingApiKeyCopy(true);
+    try {
+      const result = await fetchJson<{ has_server_api_key: boolean }>(
+        "/auth/settings/api-key",
+        {
+          method: "PUT",
+          body: JSON.stringify({ api_key: apiKey }),
+        },
+      );
+      setHasServerApiKey(Boolean(result.has_server_api_key));
+      toast.success("Encrypted server copy saved.");
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Failed to save encrypted server copy.",
+      );
+    } finally {
+      setSavingApiKeyCopy(false);
+    }
+  };
+
+  const removeServerCopy = async () => {
+    setRemovingApiKeyCopy(true);
+    try {
+      const result = await fetchJson<{ has_server_api_key: boolean }>(
+        "/auth/settings/api-key",
+        {
+          method: "DELETE",
+        },
+      );
+      setHasServerApiKey(Boolean(result.has_server_api_key));
+      toast.success("Server API key copy removed.");
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Failed to remove server copy.",
+      );
+    } finally {
+      setRemovingApiKeyCopy(false);
+    }
   };
 
   return (
@@ -65,23 +259,50 @@ export default function SettingsPage() {
               value={settings.apiKey}
               onChange={(e) => update("apiKey", e.target.value)}
               placeholder="Enter your provider API key"
-              required
             />
           </label>
 
+          <div className="rm-panel-lite flex flex-col gap-1">
+            <div className="flex flex-col">
+              <p className="rm-meta-label">Storage Mode</p>
+              <p className="rm-muted">
+                API key stays local by default. You can optionally save an encrypted
+                server copy for cross-device convenience.
+              </p>
+            </div>
+            <div className="rm-actions">
+              <Button
+                className="rm-btn rm-btn-dark"
+                type="button"
+                onClick={() => void saveEncryptedServerCopy()}
+                disabled={savingApiKeyCopy || removingApiKeyCopy}
+              >
+                {savingApiKeyCopy ? "Saving..." : "Save encrypted server copy"}
+              </Button>
+              <Button
+                className="rm-btn rm-btn-ghost"
+                variant="ghost"
+                type="button"
+                onClick={() => void removeServerCopy()}
+                disabled={!hasServerApiKey || savingApiKeyCopy || removingApiKeyCopy}
+              >
+                {removingApiKeyCopy ? "Removing..." : "Remove server copy"}
+              </Button>
+            </div>
+            <p className="rm-muted">
+              Server copy status: {hasServerApiKey ? "Saved" : "Not saved"}
+            </p>
+          </div>
+
           <label className="rm-field">
             <span>LLM Provider</span>
-            <select
+            <StyledSelect
               value={settings.llmProvider}
-              onChange={(e) => update("llmProvider", e.target.value)}
-            >
-              <option value="">Use backend default</option>
-              {PROVIDER_OPTIONS.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
+              onChange={(next) => update("llmProvider", next)}
+              options={PROVIDER_OPTIONS}
+              placeholder="Use backend default"
+              ariaLabel="LLM Provider"
+            />
           </label>
 
           <label className="rm-field">
@@ -106,17 +327,13 @@ export default function SettingsPage() {
 
           <label className="rm-field">
             <span>Search Engine</span>
-            <select
+            <StyledSelect
               value={settings.searchApi}
-              onChange={(e) => update("searchApi", e.target.value)}
-            >
-              <option value="">Use backend default</option>
-              {SEARCH_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              onChange={(next) => update("searchApi", next)}
+              options={SEARCH_OPTIONS}
+              placeholder="Use backend default"
+              ariaLabel="Search Engine"
+            />
           </label>
 
           <div className="rm-field">
@@ -170,13 +387,62 @@ export default function SettingsPage() {
                   placeholder="60"
                 />
               </label>
+              <label className="rm-advanced-item">
+                <span>Evidence Threshold</span>
+                <small>
+                  Keep evidence claims with confidence greater than or equal to
+                  this value (0.0-1.0). Effective only when High-confidence
+                  sources only is enabled.
+                </small>
+                <input
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={settings.evidenceConfidenceThreshold}
+                  onChange={(e) =>
+                    update("evidenceConfidenceThreshold", e.target.value)
+                  }
+                  placeholder="0.55"
+                  disabled={!settings.highConfidenceSourcesOnly}
+                  title={
+                    settings.highConfidenceSourcesOnly
+                      ? "Evidence threshold is active."
+                      : "Enable High-confidence sources only to activate this threshold."
+                  }
+                  className={!settings.highConfidenceSourcesOnly ? "opacity-60 cursor-not-allowed" : ""}
+                />
+              </label>
+              <div className="rm-advanced-item">
+                <span>High-confidence sources only</span>
+                <small>
+                  If enabled, final report only keeps sources that pass
+                  credibility threshold and citation validation.
+                </small>
+                <label className="rm-switch-control">
+                  <input
+                    className="rm-switch-input"
+                    type="checkbox"
+                    checked={settings.highConfidenceSourcesOnly}
+                    onChange={(e) =>
+                      updateBool("highConfidenceSourcesOnly", e.target.checked)
+                    }
+                  />
+                  <span className="rm-switch-track">
+                    <span className="rm-switch-thumb" />
+                  </span>
+                  <span className="rm-switch-label">
+                    {settings.highConfidenceSourcesOnly ? "Enabled" : "Disabled"}
+                  </span>
+                </label>
+              </div>
             </div>
           </div>
 
           <div className="rm-actions">
             <Button className="rm-btn rm-btn-dark" type="submit">
               <Save className="size-4" />
-              Save Settings
+              {savingServer ? "Saving..." : "Save Settings"}
             </Button>
             <Button
               className="rm-btn rm-btn-ghost"

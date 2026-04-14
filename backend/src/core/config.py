@@ -39,6 +39,10 @@ class Configuration(BaseModel):
     max_search_results: int = Field(default=5)
     max_task_retries: int = Field(default=2)
     llm_timeout_seconds: int = Field(default=60)
+    sse_heartbeat_seconds: int = Field(default=10, ge=2, le=60)
+    researcher_max_concurrency: int = Field(default=4, ge=1, le=16)
+    evidence_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
+    high_confidence_sources_only: bool = Field(default=False)
 
     search_api: SearchAPI = Field(default=SearchAPI.DUCKDUCKGO)
 
@@ -70,6 +74,10 @@ class Configuration(BaseModel):
             "max_search_results": os.getenv("MAX_SEARCH_RESULTS"),
             "max_task_retries": os.getenv("MAX_TASK_RETRIES"),
             "llm_timeout_seconds": os.getenv("LLM_TIMEOUT_SECONDS"),
+            "sse_heartbeat_seconds": os.getenv("SSE_HEARTBEAT_SECONDS"),
+            "researcher_max_concurrency": os.getenv("RESEARCHER_MAX_CONCURRENCY"),
+            "evidence_confidence_threshold": os.getenv("EVIDENCE_CONFIDENCE_THRESHOLD"),
+            "high_confidence_sources_only": os.getenv("HIGH_CONFIDENCE_SOURCES_ONLY"),
         }
         for key, value in aliases.items():
             if value is not None:

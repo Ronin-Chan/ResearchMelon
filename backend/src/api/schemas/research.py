@@ -28,6 +28,11 @@ class ResearchRequest(BaseModel):
     max_search_results: int | None = Field(default=None, ge=1, le=20)
     max_task_retries: int | None = Field(default=None, ge=0, le=5)
     llm_timeout_seconds: int | None = Field(default=None, ge=5, le=300)
+    sse_heartbeat_seconds: int | None = Field(default=None, ge=2, le=60)
+    researcher_max_concurrency: int | None = Field(default=None, ge=1, le=16)
+    evidence_confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    high_confidence_sources_only: bool | None = Field(default=None)
+    approved_tasks: list[dict[str, Any]] | None = Field(default=None)
 
 
 class ResearchResponse(BaseModel):
@@ -38,6 +43,10 @@ class ResearchResponse(BaseModel):
 
 class TopicAssistResponse(BaseModel):
     topic: str
+
+
+class PlanResponse(BaseModel):
+    tasks: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RunSummaryResponse(BaseModel):
