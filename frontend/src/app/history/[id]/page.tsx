@@ -274,7 +274,7 @@ export default function HistoryDetailPage() {
                                                 title: source.title || "",
                                                 url: source.url || "",
                                                 snippet: source.snippet || "",
-                                                raw: `Credibility: ${typeof source.credibility_score === "number"
+                                                raw: `Source credibility: ${typeof source.credibility_score === "number"
                                                     ? source.credibility_score.toFixed(2)
                                                     : "n/a"
                                                     } | Citation validated: ${typeof source.citation_validated === "boolean"
@@ -303,6 +303,11 @@ export default function HistoryDetailPage() {
                                                 {task.evidence?.length ? (
                                                     <details className="rm-panel-lite rm-evidence-panel mt-2">
                                                         <summary>Evidence Mapping ({task.evidence.length} claims)</summary>
+                                                        <p className="rm-muted">
+                                                            <code>Source credibility:</code> how reliable the source is.&nbsp;&nbsp;
+                                                            <code>Claim confidence:</code> how strongly the claim is supported.&nbsp;&nbsp;
+                                                            <code>Citation validated:</code> snippet-to-page overlap.
+                                                        </p>
                                                         <ul className="rm-evidence-list">
                                                             {task.evidence.map((item, evidenceIdx) => {
                                                                 const confidence = Number(item.confidence || 0);
@@ -313,7 +318,7 @@ export default function HistoryDetailPage() {
                                                                             <span
                                                                                 className={`rm-evidence-badge ${confidenceTone(confidence)}`}
                                                                             >
-                                                                                Confidence {confidence.toFixed(2)}
+                                                                                Claim confidence {confidence.toFixed(2)}
                                                                             </span>
                                                                         </div>
                                                                         <p className="rm-evidence-claim">{item.claim}</p>
@@ -329,7 +334,7 @@ export default function HistoryDetailPage() {
                                                                                             {source.title || source.url || "Source"}
                                                                                         </a>
                                                                                         <p>
-                                                                                            Credibility:{" "}
+                                                                                            Source credibility:{" "}
                                                                                             {typeof source.credibility_score === "number"
                                                                                                 ? source.credibility_score.toFixed(2)
                                                                                                 : "n/a"}{" "}

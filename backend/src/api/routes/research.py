@@ -109,20 +109,37 @@ def _build_config(
         overrides["sse_heartbeat_seconds"] = payload.sse_heartbeat_seconds
     if payload.researcher_max_concurrency is not None:
         overrides["researcher_max_concurrency"] = payload.researcher_max_concurrency
-    threshold_value = (
-        payload.evidence_confidence_threshold
-        if payload.evidence_confidence_threshold is not None
-        else stored.get("evidenceConfidenceThreshold")
+    source_threshold_value = (
+        payload.source_credibility_threshold
+        if payload.source_credibility_threshold is not None
+        else stored.get("sourceCredibilityThreshold")
     )
-    if threshold_value is not None:
-        overrides["evidence_confidence_threshold"] = threshold_value
-    high_conf_value = (
-        payload.high_confidence_sources_only
-        if payload.high_confidence_sources_only is not None
-        else stored.get("highConfidenceSourcesOnly")
+    if source_threshold_value is not None:
+        overrides["source_credibility_threshold"] = source_threshold_value
+
+    claim_threshold_value = (
+        payload.claim_confidence_threshold
+        if payload.claim_confidence_threshold is not None
+        else stored.get("claimConfidenceThreshold")
     )
-    if high_conf_value is not None:
-        overrides["high_confidence_sources_only"] = high_conf_value
+    if claim_threshold_value is not None:
+        overrides["claim_confidence_threshold"] = claim_threshold_value
+
+    source_filter_value = (
+        payload.filter_by_source_credibility
+        if payload.filter_by_source_credibility is not None
+        else stored.get("filterBySourceCredibility")
+    )
+    if source_filter_value is not None:
+        overrides["filter_by_source_credibility"] = source_filter_value
+
+    claim_filter_value = (
+        payload.filter_by_claim_confidence
+        if payload.filter_by_claim_confidence is not None
+        else stored.get("filterByClaimConfidence")
+    )
+    if claim_filter_value is not None:
+        overrides["filter_by_claim_confidence"] = claim_filter_value
 
     return Configuration.from_env(overrides=overrides)
 

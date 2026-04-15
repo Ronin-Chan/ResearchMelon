@@ -388,51 +388,100 @@ export default function SettingsPage() {
                 />
               </label>
               <label className="rm-advanced-item">
-                <span>Evidence Threshold</span>
+                <span>Source credibility</span>
                 <small>
-                  Keep evidence claims with confidence greater than or equal to
-                  this value (0.0-1.0). Effective only when High-confidence
-                  sources only is enabled.
+                  How reliable the source is. Keep sources that pass this
+                  threshold (0.0-1.0) and citation validation when source
+                  filtering is enabled.
                 </small>
                 <input
                   type="number"
                   min={0}
                   max={1}
                   step={0.01}
-                  value={settings.evidenceConfidenceThreshold}
+                  value={settings.sourceCredibilityThreshold}
                   onChange={(e) =>
-                    update("evidenceConfidenceThreshold", e.target.value)
+                    update("sourceCredibilityThreshold", e.target.value)
                   }
                   placeholder="0.55"
-                  disabled={!settings.highConfidenceSourcesOnly}
+                  disabled={!settings.filterBySourceCredibility}
                   title={
-                    settings.highConfidenceSourcesOnly
-                      ? "Evidence threshold is active."
-                      : "Enable High-confidence sources only to activate this threshold."
+                    settings.filterBySourceCredibility
+                      ? "Source credibility filter is active."
+                      : "Enable source credibility filter to activate this threshold."
                   }
-                  className={!settings.highConfidenceSourcesOnly ? "opacity-60 cursor-not-allowed" : ""}
+                  className={!settings.filterBySourceCredibility ? "opacity-60 cursor-not-allowed" : ""}
                 />
               </label>
               <div className="rm-advanced-item">
-                <span>High-confidence sources only</span>
+                <span>Filter by source credibility</span>
                 <small>
-                  If enabled, final report only keeps sources that pass
-                  credibility threshold and citation validation.
+                  Keep only sources that pass source credibility threshold and
+                  citation validation.
                 </small>
                 <label className="rm-switch-control">
                   <input
                     className="rm-switch-input"
                     type="checkbox"
-                    checked={settings.highConfidenceSourcesOnly}
+                    checked={settings.filterBySourceCredibility}
                     onChange={(e) =>
-                      updateBool("highConfidenceSourcesOnly", e.target.checked)
+                      updateBool("filterBySourceCredibility", e.target.checked)
                     }
                   />
                   <span className="rm-switch-track">
                     <span className="rm-switch-thumb" />
                   </span>
                   <span className="rm-switch-label">
-                    {settings.highConfidenceSourcesOnly ? "Enabled" : "Disabled"}
+                    {settings.filterBySourceCredibility ? "Enabled" : "Disabled"}
+                  </span>
+                </label>
+              </div>
+              <label className="rm-advanced-item">
+                <span>Claim confidence</span>
+                <small>
+                  How strongly the claim is supported. Keep claims with
+                  confidence greater than or equal to this value (0.0-1.0) when
+                  claim filtering is enabled.
+                </small>
+                <input
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={settings.claimConfidenceThreshold}
+                  onChange={(e) =>
+                    update("claimConfidenceThreshold", e.target.value)
+                  }
+                  placeholder="0.55"
+                  disabled={!settings.filterByClaimConfidence}
+                  title={
+                    settings.filterByClaimConfidence
+                      ? "Claim confidence filter is active."
+                      : "Enable claim confidence filter to activate this threshold."
+                  }
+                  className={!settings.filterByClaimConfidence ? "opacity-60 cursor-not-allowed" : ""}
+                />
+              </label>
+              <div className="rm-advanced-item">
+                <span>Filter by claim confidence</span>
+                <small>
+                  Keep only claim evidence with confidence at or above the
+                  configured threshold.
+                </small>
+                <label className="rm-switch-control">
+                  <input
+                    className="rm-switch-input"
+                    type="checkbox"
+                    checked={settings.filterByClaimConfidence}
+                    onChange={(e) =>
+                      updateBool("filterByClaimConfidence", e.target.checked)
+                    }
+                  />
+                  <span className="rm-switch-track">
+                    <span className="rm-switch-thumb" />
+                  </span>
+                  <span className="rm-switch-label">
+                    {settings.filterByClaimConfidence ? "Enabled" : "Disabled"}
                   </span>
                 </label>
               </div>

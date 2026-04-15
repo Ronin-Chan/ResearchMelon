@@ -18,17 +18,19 @@ It combines structured planning, human approval, evidence grounding, and stream 
 
 - Multi-agent workflow with clear responsibility boundaries:
   - `planner -> researcher -> synthesizer`
+- LangGraph orchestration in backend workflow:
+  - graph nodes: `plan -> research -> synthesize`
 - Human-in-the-loop execution:
   - users can edit/approve tasks before running
 - Evidence-first research pipeline:
   - source deduplication
   - page excerpt enrichment
   - citation validation
-  - credibility scoring
+  - source credibility scoring
   - Evidence Mapping (`claim -> sources`)
-- Quality control at runtime:
-  - `evidence_confidence_threshold`
-  - `high_confidence_sources_only`
+- Runtime quality controls (dual dimension):
+  - `source_credibility_threshold` + `filter_by_source_credibility`
+  - `claim_confidence_threshold` + `filter_by_claim_confidence`
 - Reliable streaming UX:
   - incremental `task_summary_chunk`
   - SSE heartbeat
@@ -47,7 +49,7 @@ It combines structured planning, human approval, evidence grounding, and stream 
 
 - Frontend: Next.js 16, React 19, TypeScript, Tailwind CSS 4
 - Backend: FastAPI, SQLAlchemy, PostgreSQL, Pydantic v2
-- AI Layer: LangGraph-style orchestration, OpenAI/DeepSeek-compatible LLM client, DuckDuckGo (`ddgs`) search
+- AI Layer: LangGraph orchestration, OpenAI/DeepSeek-compatible LLM client, DuckDuckGo (`ddgs`) search
 
 ### Project Structure
 
@@ -64,8 +66,6 @@ ResearchMelon/
     src/models/
     src/core/
   README.md
-  项目总结.md
-  项目学习文档.md
 ```
 
 ### Quick Start
@@ -98,8 +98,10 @@ MAX_TASK_RETRIES=2
 LLM_TIMEOUT_SECONDS=60
 SSE_HEARTBEAT_SECONDS=10
 RESEARCHER_MAX_CONCURRENCY=4
-EVIDENCE_CONFIDENCE_THRESHOLD=0.55
-HIGH_CONFIDENCE_SOURCES_ONLY=false
+SOURCE_CREDIBILITY_THRESHOLD=0.55
+CLAIM_CONFIDENCE_THRESHOLD=0.55
+FILTER_BY_SOURCE_CREDIBILITY=false
+FILTER_BY_CLAIM_CONFIDENCE=false
 ```
 
 3. Run backend
@@ -137,6 +139,7 @@ npm run dev
 - `GET /research/stream/resume/{run_id}`
 - `GET /research/history`
 - `GET /research/history/{run_id}`
+- `DELETE /research/history/{run_id}`
 
 ---
 
@@ -151,9 +154,12 @@ ResearchMelon 是一个面向真实研究场景的 AI Agent 工作台，不是�
 ### 核心亮点
 
 - 多 Agent 分工清晰：`planner -> researcher -> synthesizer`
+- 后端采用 LangGraph 编排：`plan -> research -> synthesize`
 - 人工审批机制：任务可编辑后再执行
-- 证据优先：来源去重、页面摘录、引用校验、可信度评分、Evidence Mapping
-- 运行时质量治理：支持证据置信度阈值与高可信来源开关
+- 证据优先：来源去重、页面摘录、引用校验、来源可信度评分、Evidence Mapping
+- 运行时质量治理（双维度）：
+  - 来源维：`source_credibility_threshold` + `filter_by_source_credibility`
+  - 结论维：`claim_confidence_threshold` + `filter_by_claim_confidence`
 - 流式稳定性：增量输出、SSE 心跳、断线恢复、连接状态可视化
 
 ### 主要能力
@@ -168,7 +174,7 @@ ResearchMelon 是一个面向真实研究场景的 AI Agent 工作台，不是�
 
 - 前端：Next.js 16、React 19、TypeScript、Tailwind CSS 4
 - 后端：FastAPI、SQLAlchemy、PostgreSQL、Pydantic v2
-- AI：LangGraph 风格编排、OpenAI/DeepSeek 兼容调用、DuckDuckGo 检索
+- AI：LangGraph 编排、OpenAI/DeepSeek 兼容调用、DuckDuckGo 检索
 
 ### 快速启动
 
@@ -178,4 +184,4 @@ ResearchMelon 是一个面向真实研究场景的 AI Agent 工作台，不是�
 4. 配置前端环境变量：`frontend/.env.local`
 5. 启动前端服务：`npm run dev`
 
-以上详细命令见英文部分 Quick Start。
+详细命令见英文部分 Quick Start。

@@ -41,8 +41,10 @@ class Configuration(BaseModel):
     llm_timeout_seconds: int = Field(default=60)
     sse_heartbeat_seconds: int = Field(default=10, ge=2, le=60)
     researcher_max_concurrency: int = Field(default=4, ge=1, le=16)
-    evidence_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
-    high_confidence_sources_only: bool = Field(default=False)
+    source_credibility_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
+    claim_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
+    filter_by_source_credibility: bool = Field(default=False)
+    filter_by_claim_confidence: bool = Field(default=False)
 
     search_api: SearchAPI = Field(default=SearchAPI.DUCKDUCKGO)
 
@@ -76,8 +78,10 @@ class Configuration(BaseModel):
             "llm_timeout_seconds": os.getenv("LLM_TIMEOUT_SECONDS"),
             "sse_heartbeat_seconds": os.getenv("SSE_HEARTBEAT_SECONDS"),
             "researcher_max_concurrency": os.getenv("RESEARCHER_MAX_CONCURRENCY"),
-            "evidence_confidence_threshold": os.getenv("EVIDENCE_CONFIDENCE_THRESHOLD"),
-            "high_confidence_sources_only": os.getenv("HIGH_CONFIDENCE_SOURCES_ONLY"),
+            "source_credibility_threshold": os.getenv("SOURCE_CREDIBILITY_THRESHOLD"),
+            "claim_confidence_threshold": os.getenv("CLAIM_CONFIDENCE_THRESHOLD"),
+            "filter_by_source_credibility": os.getenv("FILTER_BY_SOURCE_CREDIBILITY"),
+            "filter_by_claim_confidence": os.getenv("FILTER_BY_CLAIM_CONFIDENCE"),
         }
         for key, value in aliases.items():
             if value is not None:

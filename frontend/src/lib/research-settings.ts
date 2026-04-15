@@ -1,4 +1,4 @@
-export const SETTINGS_STORAGE_KEY = "researchmelon.settings.v1";
+export const SETTINGS_STORAGE_KEY = "researchmelon.settings.v2";
 
 export type ResearchSettings = {
   apiKey: string;
@@ -10,8 +10,10 @@ export type ResearchSettings = {
   maxSearchResults: string;
   maxTaskRetries: string;
   llmTimeoutSeconds: string;
-  evidenceConfidenceThreshold: string;
-  highConfidenceSourcesOnly: boolean;
+  sourceCredibilityThreshold: string;
+  claimConfidenceThreshold: string;
+  filterBySourceCredibility: boolean;
+  filterByClaimConfidence: boolean;
 };
 
 export type ServerStoredSettings = Omit<ResearchSettings, "apiKey">;
@@ -26,8 +28,10 @@ export const DEFAULT_SETTINGS: ResearchSettings = {
   maxSearchResults: "5",
   maxTaskRetries: "2",
   llmTimeoutSeconds: "60",
-  evidenceConfidenceThreshold: "0.55",
-  highConfidenceSourcesOnly: false,
+  sourceCredibilityThreshold: "0.55",
+  claimConfidenceThreshold: "0.55",
+  filterBySourceCredibility: false,
+  filterByClaimConfidence: false,
 };
 
 function normalize(
@@ -87,10 +91,14 @@ export function toResearchPayload(topic: string, settings: ResearchSettings) {
     max_search_results: parseOptionalInt(settings.maxSearchResults),
     max_task_retries: parseOptionalInt(settings.maxTaskRetries),
     llm_timeout_seconds: parseOptionalInt(settings.llmTimeoutSeconds),
-    evidence_confidence_threshold: parseOptionalFloat(
-      settings.evidenceConfidenceThreshold,
+    source_credibility_threshold: parseOptionalFloat(
+      settings.sourceCredibilityThreshold,
     ),
-    high_confidence_sources_only: settings.highConfidenceSourcesOnly,
+    claim_confidence_threshold: parseOptionalFloat(
+      settings.claimConfidenceThreshold,
+    ),
+    filter_by_source_credibility: settings.filterBySourceCredibility,
+    filter_by_claim_confidence: settings.filterByClaimConfidence,
   };
 }
 
@@ -106,8 +114,10 @@ export function toServerSettings(
     maxSearchResults: settings.maxSearchResults,
     maxTaskRetries: settings.maxTaskRetries,
     llmTimeoutSeconds: settings.llmTimeoutSeconds,
-    evidenceConfidenceThreshold: settings.evidenceConfidenceThreshold,
-    highConfidenceSourcesOnly: settings.highConfidenceSourcesOnly,
+    sourceCredibilityThreshold: settings.sourceCredibilityThreshold,
+    claimConfidenceThreshold: settings.claimConfidenceThreshold,
+    filterBySourceCredibility: settings.filterBySourceCredibility,
+    filterByClaimConfidence: settings.filterByClaimConfidence,
   };
 }
 
