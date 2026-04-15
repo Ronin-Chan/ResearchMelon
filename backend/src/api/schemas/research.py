@@ -30,8 +30,10 @@ class ResearchRequest(BaseModel):
     llm_timeout_seconds: int | None = Field(default=None, ge=5, le=300)
     sse_heartbeat_seconds: int | None = Field(default=None, ge=2, le=60)
     researcher_max_concurrency: int | None = Field(default=None, ge=1, le=16)
-    evidence_confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
-    high_confidence_sources_only: bool | None = Field(default=None)
+    source_credibility_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    claim_confidence_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    filter_by_source_credibility: bool | None = Field(default=None)
+    filter_by_claim_confidence: bool | None = Field(default=None)
     approved_tasks: list[dict[str, Any]] | None = Field(default=None)
 
 

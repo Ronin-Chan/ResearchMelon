@@ -1,15 +1,18 @@
-﻿"""LangGraph-inspired workflow orchestration for deep research."""
+﻿"""LangGraph-based workflow orchestration for deep research."""
 
 from __future__ import annotations
 
 import operator
 import queue
 import re
+import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from typing import Annotated, Any, TypedDict
+
+from langgraph.graph import END, START, StateGraph
 
 from core.config import Configuration
 from services.llm import LLMClient, LLMAuthorizationError
@@ -27,11 +30,13 @@ from services.search import WebSearchService, format_sources_for_event, source_t
 class ResearchGraphState(TypedDict, total=False):
     topic: str
     requested_search_api: str | None
-    approved_tasks: list[dict[str, Any]]
+    approved_tasks: list[dict[str, Any]] | None
     tasks: list[dict[str, Any]]
+    completed_tasks: list[dict[str, Any]]
     final_report: str
     events: Annotated[list[dict[str, Any]], operator.add]
     errors: Annotated[list[str], operator.add]
+    emitter: Callable[[dict[str, Any]], None]
 
 
 class ResearchGraphBuilder:
@@ -39,6 +44,39 @@ class ResearchGraphBuilder:
         self.config = config
         self.llm = llm_client
         self.search = search_service
+        self._graph = self._build_graph()
+
+    def _build_graph(self):
+        graph = StateGraph(ResearchGraphState)
+        graph.add_node("plan", self._plan_node)
+        graph.add_node("research", self._research_node)
+        graph.add_node("synthesize", self._synthesize_node)
+
+        graph.add_edge(START, "plan")
+        graph.add_conditional_edges(
+            "plan",
+            self._route_after_plan,
+            {
+                "research": "research",
+                "end": END,
+            },
+        )
+        graph.add_edge("research", "synthesize")
+        graph.add_edge("synthesize", END)
+        return graph.compile()
+
+    @staticmethod
+    def _emit(state: ResearchGraphState, event: dict[str, Any]) -> None:
+        emitter = state.get("emitter")
+        if callable(emitter):
+            emitter(event)
+
+    @staticmethod
+    def _route_after_plan(state: ResearchGraphState) -> str:
+        tasks = state.get("tasks")
+        if isinstance(tasks, list) and tasks:
+            return "research"
+        return "end"
 
     def plan(self, topic: str, approved_tasks: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         if approved_tasks:
@@ -59,44 +97,160 @@ class ResearchGraphBuilder:
         requested_search_api: str | None,
         approved_tasks: list[dict[str, Any]] | None = None,
     ) -> Iterator[dict[str, Any]]:
-        tasks, planner_events = self.plan(topic, approved_tasks)
-        for event in planner_events:
+        event_queue: queue.Queue[dict[str, Any] | None] = queue.Queue()
+
+        def emit(event: dict[str, Any]) -> None:
+            event_queue.put(event)
+
+        def run_graph() -> None:
+            try:
+                self._graph.invoke(
+                    {
+                        "topic": topic,
+                        "requested_search_api": requested_search_api,
+                        "approved_tasks": approved_tasks,
+                        "emitter": emit,
+                    }
+                )
+            except Exception as exc:
+                emit({"type": "error", "detail": str(exc)})
+            finally:
+                event_queue.put(None)
+
+        producer = threading.Thread(target=run_graph, daemon=True)
+        producer.start()
+
+        while True:
+            event = event_queue.get()
+            if event is None:
+                break
             yield event
 
-        if not tasks:
-            yield {"type": "error", "detail": "Planner produced no tasks."}
-            return
+    def _plan_node(self, state: ResearchGraphState) -> ResearchGraphState:
+        topic = str(state.get("topic") or "").strip()
+        approved_tasks = state.get("approved_tasks")
+        tasks, planner_events = self.plan(topic, approved_tasks)
+        for event in planner_events:
+            self._emit(state, event)
 
-        requested_backend = requested_search_api or self.config.search_api.value
-        yield {"type": "status", "message": "Researcher agent is collecting and validating sources in parallel."}
-        max_workers = min(max(1, int(self.config.researcher_max_concurrency)), max(1, len(tasks)))
-        yield {
-            "type": "status",
-            "message": (
-                f"Researcher concurrency set to {max_workers} workers "
-                f"(configured={self.config.researcher_max_concurrency}, tasks={len(tasks)})."
-            ),
+        if not tasks:
+            self._emit(state, {"type": "error", "detail": "Planner produced no tasks."})
+
+        return {
+            "tasks": tasks,
+            "completed_tasks": [],
         }
+
+    def _research_node(self, state: ResearchGraphState) -> ResearchGraphState:
+        tasks = state.get("tasks") if isinstance(state.get("tasks"), list) else []
+        if not tasks:
+            return {"completed_tasks": []}
+
+        requested_backend = str(
+            state.get("requested_search_api") or self.config.search_api.value
+        )
+
+        self._emit(
+            state,
+            {
+                "type": "status",
+                "message": "Researcher agent is collecting and validating sources in parallel.",
+            },
+        )
+        max_workers = min(max(1, int(self.config.researcher_max_concurrency)), max(1, len(tasks)))
+        self._emit(
+            state,
+            {
+                "type": "status",
+                "message": (
+                    f"Researcher concurrency set to {max_workers} workers "
+                    f"(configured={self.config.researcher_max_concurrency}, tasks={len(tasks)})."
+                ),
+            },
+        )
 
         task_by_id: dict[int, dict[str, Any]] = {int(task["id"]): deepcopy(task) for task in tasks}
         work_queue: queue.Queue[dict[str, Any]] = queue.Queue()
 
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [
-                executor.submit(
+            future_to_task_id: dict[Any, int] = {}
+            for task in tasks:
+                future = executor.submit(
                     self._research_task_worker,
-                    topic,
+                    str(state.get("topic") or ""),
                     requested_backend,
                     deepcopy(task),
                     work_queue,
                 )
-                for task in tasks
-            ]
+                future_to_task_id[future] = int(task.get("id", 0))
 
             completed = 0
             total = len(tasks)
+            started_at = time.perf_counter()
+            idle_warning_seconds = max(8, int(self.config.sse_heartbeat_seconds))
+            hard_timeout_seconds = max(
+                60,
+                int(self.config.llm_timeout_seconds) * 3 * max(1, len(tasks)),
+            )
             while completed < total:
-                event = work_queue.get()
+                elapsed = time.perf_counter() - started_at
+                if elapsed >= hard_timeout_seconds:
+                    pending_ids = sorted(
+                        task_id
+                        for task_id, snapshot in task_by_id.items()
+                        if str(snapshot.get("status") or "pending") in {"pending", "in_progress"}
+                    )
+                    self._emit(
+                        state,
+                        {
+                            "type": "status",
+                            "message": (
+                                "Research stage timeout reached; marking remaining tasks as failed "
+                                f"(pending={pending_ids})."
+                            ),
+                        },
+                    )
+                    for task_id in pending_ids:
+                        snapshot = dict(task_by_id.get(task_id, {"id": task_id}))
+                        snapshot["status"] = "failed"
+                        snapshot["summary"] = (
+                            f"Task timed out after {hard_timeout_seconds}s while waiting for worker completion."
+                        )
+                        snapshot.setdefault("sources_summary", "")
+                        snapshot.setdefault("source_items", [])
+                        snapshot.setdefault("evidence", [])
+                        task_by_id[task_id] = snapshot
+                        self._emit(
+                            state,
+                            {
+                                "type": "task_status",
+                                "task_id": task_id,
+                                "status": "failed",
+                                "title": snapshot.get("title"),
+                                "intent": snapshot.get("intent"),
+                                "query": snapshot.get("query"),
+                                "summary": snapshot.get("summary"),
+                                "sources_summary": snapshot.get("sources_summary"),
+                                "source_items": snapshot.get("source_items"),
+                                "evidence": snapshot.get("evidence"),
+                            },
+                        )
+                    break
+
+                try:
+                    event = work_queue.get(timeout=idle_warning_seconds)
+                except queue.Empty:
+                    self._emit(
+                        state,
+                        {
+                            "type": "status",
+                            "message": (
+                                "Research workers are still running; waiting for task updates..."
+                            ),
+                        },
+                    )
+                    continue
+
                 if event.get("type") == "_task_done":
                     completed += 1
                     finished_task = event.get("task")
@@ -105,16 +259,57 @@ class ResearchGraphBuilder:
                         if task_id in task_by_id:
                             task_by_id[task_id] = finished_task
                     continue
-                yield event
+                self._emit(state, event)
 
-            for future in futures:
-                future.result()
+            for future, task_id in future_to_task_id.items():
+                if not future.done():
+                    future.cancel()
+                    continue
+                try:
+                    future.result()
+                except Exception as exc:
+                    snapshot = dict(task_by_id.get(task_id, {"id": task_id}))
+                    if str(snapshot.get("status") or "") != "failed":
+                        snapshot["status"] = "failed"
+                        snapshot["summary"] = f"Task worker crashed: {exc}"
+                        snapshot.setdefault("sources_summary", "")
+                        snapshot.setdefault("source_items", [])
+                        snapshot.setdefault("evidence", [])
+                        task_by_id[task_id] = snapshot
+                        self._emit(
+                            state,
+                            {
+                                "type": "task_status",
+                                "task_id": task_id,
+                                "status": "failed",
+                                "title": snapshot.get("title"),
+                                "intent": snapshot.get("intent"),
+                                "query": snapshot.get("query"),
+                                "summary": snapshot.get("summary"),
+                                "sources_summary": snapshot.get("sources_summary"),
+                                "source_items": snapshot.get("source_items"),
+                                "evidence": snapshot.get("evidence"),
+                            },
+                        )
 
         completed_tasks = [task_by_id[key] for key in sorted(task_by_id.keys())]
+        return {"completed_tasks": completed_tasks}
 
-        yield {"type": "status", "message": "Synthesizer agent is drafting the final report."}
-        report = self._synthesize_report(topic, completed_tasks)
-        yield {"type": "final_report", "report": report, "note_id": None, "note_path": None}
+    def _synthesize_node(self, state: ResearchGraphState) -> ResearchGraphState:
+        completed_tasks = state.get("completed_tasks")
+        if not isinstance(completed_tasks, list):
+            completed_tasks = []
+
+        self._emit(
+            state,
+            {"type": "status", "message": "Synthesizer agent is drafting the final report."},
+        )
+        report = self._synthesize_report(str(state.get("topic") or ""), completed_tasks)
+        self._emit(
+            state,
+            {"type": "final_report", "report": report, "note_id": None, "note_path": None},
+        )
+        return {"final_report": report}
 
     def _planner_node(self, topic: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         events: list[dict[str, Any]] = [{"type": "status", "message": "Planner agent is decomposing the topic."}]
@@ -310,7 +505,6 @@ class ResearchGraphBuilder:
             except LLMAuthorizationError:
                 raise
             except Exception:
-                # Keep a reliable fallback if streaming is not supported by the model/provider.
                 fallback_summary = local_llm.complete(
                     system_prompt=RESEARCH_SUMMARY_SYSTEM_PROMPT,
                     user_prompt=build_task_summary_prompt(task, sources_summary),
@@ -331,7 +525,7 @@ class ResearchGraphBuilder:
             summary = "".join(summary_pieces).strip()
             task["summary"] = summary
             task["status"] = "completed"
-            task["evidence"] = self._apply_evidence_threshold(
+            task["evidence"] = self._apply_evidence_filters(
                 self._build_evidence(summary, source_items)
             )
 
@@ -499,25 +693,25 @@ class ResearchGraphBuilder:
 
         return evidence
 
-    def _apply_evidence_threshold(self, evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        if not self.config.high_confidence_sources_only:
+    def _apply_evidence_filters(self, evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not self.config.filter_by_claim_confidence and not self.config.filter_by_source_credibility:
             return evidence
 
-        threshold = float(self.config.evidence_confidence_threshold)
+        claim_threshold = float(self.config.claim_confidence_threshold)
         filtered: list[dict[str, Any]] = []
 
         for item in evidence:
             confidence = float(item.get("confidence") or 0.0)
-            if confidence < threshold:
+            if self.config.filter_by_claim_confidence and confidence < claim_threshold:
                 continue
 
             next_item = dict(item)
             sources = next_item.get("sources")
-            if isinstance(sources, list) and self.config.high_confidence_sources_only:
-                high_sources = [source for source in sources if self._is_high_confidence_source(source)]
-                if not high_sources:
+            if isinstance(sources, list) and self.config.filter_by_source_credibility:
+                trusted_sources = [source for source in sources if self._is_trusted_source(source)]
+                if not trusted_sources:
                     continue
-                next_item["sources"] = high_sources
+                next_item["sources"] = trusted_sources
             filtered.append(next_item)
         return filtered
 
@@ -527,23 +721,23 @@ class ResearchGraphBuilder:
         evidence = prepared.get("evidence")
 
         if isinstance(evidence, list):
-            prepared["evidence"] = self._apply_evidence_threshold(evidence)
+            prepared["evidence"] = self._apply_evidence_filters(evidence)
 
-        if self.config.high_confidence_sources_only and isinstance(source_items, list):
-            high_sources = [source for source in source_items if self._is_high_confidence_source(source)]
-            prepared["source_items"] = high_sources
-            prepared["sources_summary"] = self._format_sources_summary(high_sources)
+        if self.config.filter_by_source_credibility and isinstance(source_items, list):
+            trusted_sources = [source for source in source_items if self._is_trusted_source(source)]
+            prepared["source_items"] = trusted_sources
+            prepared["sources_summary"] = self._format_sources_summary(trusted_sources)
         return prepared
 
-    def _is_high_confidence_source(self, source: dict[str, Any]) -> bool:
+    def _is_trusted_source(self, source: dict[str, Any]) -> bool:
         score = float(source.get("credibility_score") or 0.0)
         validated = bool(source.get("citation_validated"))
-        return score >= float(self.config.evidence_confidence_threshold) and validated
+        return score >= float(self.config.source_credibility_threshold) and validated
 
     @staticmethod
     def _format_sources_summary(source_items: list[dict[str, Any]]) -> str:
         if not source_items:
-            return "No high-confidence sources matched the configured threshold."
+            return "No sources matched the configured source credibility filter."
         lines: list[str] = []
         for source in source_items:
             lines.append(f"* {source.get('title') or 'Untitled'} : {source.get('url') or ''}")

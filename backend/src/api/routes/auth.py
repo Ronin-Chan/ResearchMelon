@@ -27,8 +27,10 @@ ALLOWED_SETTINGS_KEYS = {
     "maxSearchResults",
     "maxTaskRetries",
     "llmTimeoutSeconds",
-    "evidenceConfidenceThreshold",
-    "highConfidenceSourcesOnly",
+    "sourceCredibilityThreshold",
+    "claimConfidenceThreshold",
+    "filterBySourceCredibility",
+    "filterByClaimConfidence",
 }
 
 
